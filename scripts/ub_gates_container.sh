@@ -92,6 +92,10 @@ inside() {
   clone_tool dryer https://github.com/unclebob/dryer "$(awk -F= '$1=="dryer" {print $2; exit}' "${lock}")"
   clone_tool mutator https://github.com/unclebob/mutator "$(awk -F= '$1=="mutator" {print $2; exit}' "${lock}")"
   VIRTUAL_ENV=/opt/ub/.venv /tmp/uv/uv pip install "${dest}/crapper" "${dest}/dryer" "${dest}/mutator"
+  tspk="$(awk -F= '$1=="tree_sitter_language_pack" {print $2; exit}' "${lock}")"
+  if [[ -n "${tspk}" ]]; then
+    VIRTUAL_ENV=/opt/ub/.venv /tmp/uv/uv pip install "tree-sitter-language-pack==${tspk}"
+  fi
   if [[ -f /work/requirements-dev.txt ]]; then
     VIRTUAL_ENV=/opt/ub/.venv /tmp/uv/uv pip install -r /work/requirements-dev.txt
   fi
