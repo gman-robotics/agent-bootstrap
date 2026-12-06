@@ -585,6 +585,7 @@ class ScopeCliTests(unittest.TestCase):
         self.assertIn("cargo_llvm_cov=0.6.21\n", text)
         self.assertIn("python=3.13\n", text)
         self.assertIn("uv=0.13.6\n", text)
+        self.assertIn("tree_sitter_language_pack=1.29.0\n", text)
 
 
 def _git_init(repo: Path) -> None:
