@@ -89,6 +89,10 @@ runs:
         clone_tool dryer https://github.com/unclebob/dryer "$(awk -F= '$1=="dryer" {print $2; exit}' "${lock}")"
         clone_tool mutator https://github.com/unclebob/mutator "$(awk -F= '$1=="mutator" {print $2; exit}' "${lock}")"
         VIRTUAL_ENV="${venv}" uv pip install "${dest}/crapper" "${dest}/dryer" "${dest}/mutator"
+        tspk="$(awk -F= '$1=="tree_sitter_language_pack" {print $2; exit}' "${lock}")"
+        if [[ -n "${tspk}" ]]; then
+          VIRTUAL_ENV="${venv}" uv pip install "tree-sitter-language-pack==${tspk}"
+        fi
         if [[ -f "${hub}/requirements-dev.txt" ]]; then
           VIRTUAL_ENV="${venv}" uv pip install -r "${hub}/requirements-dev.txt"
         fi
