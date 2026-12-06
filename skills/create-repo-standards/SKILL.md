@@ -1,7 +1,7 @@
 ---
 name: create-repo-standards
 description: "Interview a repository and generate a project-local standards-<repo> skill plus GitHub PR/issue templates so agents follow one PR format, issue format, planning rules, implementation workflow, and verification pointers. Use for /create-repo-standards on a manifest project. Do not run on agent-bootstrap hub-only Markdown unless explicitly asked."
-version: 1.0.6
+version: 1.0.7
 ---
 
 # create-repo-standards
@@ -134,7 +134,7 @@ Mirror hub `docs/shared/ub-mode-practice.md` when the repo adopts ub-mode. State
 
 **CI verify splits:** In the standards skill and/or `CONTRIBUTING.md`, document explicit env toggles the repo uses to split CI verify (for example `VERIFY_SKIP_FULL_PYTEST`, spotlight-only jobs, partial pytest markers). State what each mode skips, what still must pass, and the command a developer runs locally for the full bar.
 
-Do not edit product source outside `.github/`, harness skill dirs, and optional `STANDARDS.md` / `CONTRIBUTING.md`.
+Do not edit product source outside `.github/`, `docs/shared/t3-plan-template.md`, harness skill dirs, and optional `STANDARDS.md` / `CONTRIBUTING.md`.
 
 ## 5. Prove and self-check the generated artifacts (required)
 
@@ -142,7 +142,7 @@ Before handover:
 
 1. Read `standards-<repo>/SKILL.md` from cold (as the next agent would).
 2. Confirm every section names real commands, check names, labels, and paths from the interview — no `TODO`, `TBD`, or angle-bracket placeholders left in prose.
-3. **Placeholder self-check** — on every generated file you wrote (`SKILL.md` copies, `.github/PULL_REQUEST_TEMPLATE.md`, issue templates, optional `STANDARDS.md` / `CONTRIBUTING.md` section):
+3. **Placeholder self-check** — on every generated file you wrote (`SKILL.md` copies, `.github/PULL_REQUEST_TEMPLATE.md`, `docs/shared/t3-plan-template.md`, issue templates, optional `STANDARDS.md` / `CONTRIBUTING.md` section):
 
 ```bash
 # Strip HTML comments, then fail on angle-bracket placeholders like <repo> or <app>

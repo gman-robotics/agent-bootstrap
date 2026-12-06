@@ -25,18 +25,4 @@ Freshness check:
 Real user problem? y/n
 <!-- One line on why -->
 
-## Goals
-
-<!-- Measurable outcomes -->
-
-## Scope and non-goals
-
-<!-- Files, systems, and explicit exclusions -->
-
-## Risks and rollback
-
-<!-- What could go wrong; how to undo or mitigate -->
-
-## Verification plan
-
-<!-- Named checks, commands, or CI jobs that must pass -->
+<!-- The rest of the plan follows your repo's usual plan format. -->

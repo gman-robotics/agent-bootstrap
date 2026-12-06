@@ -20,7 +20,7 @@ CHECK_COMMAND = (
     "check --file docs/shared/t3-plan-template.md"
 )
 
-REQUIRED_HEADER_LINES = (
+HEADER_LABELS = (
     "TLDR:",
     "Freshness check:",
     "Real user problem? y/n",
@@ -42,16 +42,31 @@ def body_from_canonical_markdown(text: str) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-def validate_header_lines(text: str) -> str | None:
-    """Return an error string when required top-of-plan labels are missing."""
-    for label in REQUIRED_HEADER_LINES:
-        if label not in text:
-            return f"missing required plan header line: {label!r}"
-    tldr_idx = text.find("TLDR:")
-    freshness_idx = text.find("Freshness check:")
-    problem_idx = text.find("Real user problem? y/n")
-    if not (0 <= tldr_idx < freshness_idx < problem_idx):
-        return "plan header lines must appear in order: TLDR:, Freshness check:, Real user problem? y/n"
+def validate_installed_body_header(body: str) -> str | None:
+    """Return an error when the three header labels do not lead the installable body in order."""
+    lines = body.splitlines()
+    first_non_blank = next((i for i, line in enumerate(lines) if line.strip()), None)
+    if first_non_blank is None:
+        return "empty installable body"
+    if lines[first_non_blank].strip() != HEADER_LABELS[0]:
+        return (
+            f"installed body must lead with {HEADER_LABELS[0]!r}, "
+            f"got {lines[first_non_blank].strip()!r}"
+        )
+    pos = first_non_blank + 1
+    for expected in HEADER_LABELS[1:]:
+        found = False
+        while pos < len(lines):
+            stripped = lines[pos].strip()
+            if stripped == expected:
+                pos += 1
+                found = True
+                break
+            if stripped in HEADER_LABELS:
+                return f"label {expected!r} must appear before {stripped!r}"
+            pos += 1
+        if not found:
+            return f"missing label {expected!r}"
     return None
 
 
@@ -60,7 +75,7 @@ def hub_root_from_args(hub_root: Path | None) -> Path:
 
 
 def read_canonical_body(hub_root: Path | None = None) -> str:
-    doc = hub_root_from_args(hub_root) / "docs" / "shared" / "t3-plan-template.md"
+    doc = hub_root_from_args(hub_root) / CANONICAL_DOC.relative_to(REPO_ROOT)
     return body_from_canonical_markdown(doc.read_text(encoding="utf-8"))
 
 
@@ -75,24 +90,24 @@ def check_t3_plan_template_file(hub_root: Path, plan_file: Path) -> str | None:
             f"{plan_file} body (from TLDR:) does not match hub "
             "docs/shared/t3-plan-template.md"
         )
-    err = validate_header_lines(actual)
+    err = validate_installed_body_header(actual)
     if err:
         return err
     return None
 
 
 def check_canonical_doc(hub_root: Path) -> str | None:
-    doc = hub_root / "docs" / "shared" / "t3-plan-template.md"
+    doc = hub_root / CANONICAL_DOC.relative_to(REPO_ROOT)
     if not doc.is_file():
         return f"missing {doc}"
     text = doc.read_text(encoding="utf-8")
-    err = validate_header_lines(text)
-    if err:
-        return f"{doc}: {err}"
     try:
-        body_from_canonical_markdown(text)
+        body = body_from_canonical_markdown(text)
     except ValueError as exc:
         return str(exc)
+    err = validate_installed_body_header(body)
+    if err:
+        return f"{doc}: {err}"
     return None
 
 
@@ -112,7 +127,11 @@ def cmd_check(hub_root: Path, plan_file: Path) -> int:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=f"Install:\n{COPY_COMMAND}\n\nVerify:\n{CHECK_COMMAND}",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--hub-root",
         type=Path,
