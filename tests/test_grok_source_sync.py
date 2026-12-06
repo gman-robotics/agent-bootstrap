@@ -77,6 +77,16 @@ class HubPrTemplateCommandDocsTests(unittest.TestCase):
         REPO_ROOT / "docs/shared/repo-standards-practice.md",
     )
 
+    T3_COPY_MARKER = "hub_t3_plan_template.py copy --out docs/shared/t3-plan-template.md"
+    T3_CHECK_MARKER = "hub_t3_plan_template.py check --file docs/shared/t3-plan-template.md"
+
+    T3_PATHS = (
+        REPO_ROOT / "skills/create-repo-standards/SKILL.md",
+        REPO_ROOT / "skills/maintain-repo-standards/SKILL.md",
+        REPO_ROOT / "docs/shared/t3-plan-template.md",
+        REPO_ROOT / "docs/shared/repo-standards-practice.md",
+    )
+
     def test_four_skills_and_two_docs_use_hub_pull_request_template_cli(self) -> None:
         for path in self.PATHS:
             text = path.read_text(encoding="utf-8")
@@ -93,6 +103,20 @@ class HubPrTemplateCommandDocsTests(unittest.TestCase):
             self.assertIsNone(
                 WHOLE_FILE_CP_FORBIDDEN.search(text),
                 f"{path.relative_to(REPO_ROOT)} must not recommend whole-file cp of hub-pull-request-template.md",
+            )
+
+    def test_t3_plan_paths_document_hub_t3_plan_template_cli(self) -> None:
+        for path in self.T3_PATHS:
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(
+                self.T3_COPY_MARKER,
+                text,
+                f"{path.relative_to(REPO_ROOT)} must document hub_t3_plan_template.py copy",
+            )
+            self.assertIn(
+                self.T3_CHECK_MARKER,
+                text,
+                f"{path.relative_to(REPO_ROOT)} must document hub_t3_plan_template.py check",
             )
 
 
