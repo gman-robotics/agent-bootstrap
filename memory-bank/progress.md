@@ -4,7 +4,7 @@
 
 **Task**: Branch `dex/t3-plan-header` — hub `docs/shared/t3-plan-template.md` + `scripts/hub_t3_plan_template.py`; repo-standards install paths. Tom approved header on big plans 2026-12-06.
 
-**Verification**: `python3 -m unittest discover -s tests` 397 OK (1 skipped); ub-gates crapper/dryer/mutator exit 0 on hub T3 scope (mutator 100% on scoped file); live-gate create-repo-standards + maintain-repo-standards; head `26d5650`.
+**Verification**: `python3 -m unittest discover -s tests` 397 OK (1 skipped); ub-gates crapper/dryer/mutator exit 0 on hub T3 scope (mutator 100% on scoped file); live-gate create-repo-standards + maintain-repo-standards; head `261ec89`.
 
 ## 2026-11-20 — GMA-647 training-phase-selection skill
 
