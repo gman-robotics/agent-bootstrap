@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-10-26T17:09:44.479439+00:00",
+  "captured_at": "2026-12-06T20:03:53.817049+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure check for skills/maintain-repo-standards/SKILL.md.",
@@ -38,7 +38,7 @@
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "5d508fe604021aafd97cb88b28e78a09377c4b93a335c4c67f03f32441254b87",
+  "skill_sha256": "4e9d9bf40bd71e154c1bc86a94be499b25c734be962ac4ff949fa9fc4fa42288",
   "stderr_tail": "",
   "stdout_tail": "OK: maintain-repo-standards\n",
   "verdict": "pass"

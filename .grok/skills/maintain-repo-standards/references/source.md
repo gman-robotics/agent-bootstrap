@@ -1,7 +1,7 @@
 ---
 name: maintain-repo-standards
 description: "Trigger-only drift pass for a project-local standards-<repo> skill and GitHub templates. At most one PR per run; only standards paths and templates; never product code. Outcome clean, changed, or blocked."
-version: 1.0.3
+version: 1.0.4
 ---
 
 # maintain-repo-standards
@@ -69,6 +69,7 @@ Product regressions or broken workflows discovered during the pass → record in
    | Issue `config.yml` | Only `blank_issues_enabled` and `contact_links` — no ignored keys like `issue_templates:` |
    | Question template | No `question` issue form unless the `question` label exists |
    | Skill id | `standards-<repo>` id still matches create rules (basename default; manifest/pyproject only when justified) |
+   | T3 plan template | When the standards skill covers T3 planning: `docs/shared/t3-plan-template.md` exists and `hub_t3_plan_template.py check` passes (same `copy`/`check` as `create-repo-standards`; skip for arm-only repos) |
 
    PR template install/verify (same as `create-repo-standards`):
 
@@ -76,6 +77,14 @@ Product regressions or broken workflows discovered during the pass → record in
 mkdir -p .github
 python3 /path/to/agent-bootstrap/scripts/hub_pull_request_template.py copy --out .github/PULL_REQUEST_TEMPLATE.md
 python3 /path/to/agent-bootstrap/scripts/hub_pull_request_template.py check --file .github/PULL_REQUEST_TEMPLATE.md
+```
+
+   T3 plan template install/verify (same as `create-repo-standards`, non–arm repos):
+
+```bash
+mkdir -p docs/shared
+python3 /path/to/agent-bootstrap/scripts/hub_t3_plan_template.py copy --out docs/shared/t3-plan-template.md
+python3 /path/to/agent-bootstrap/scripts/hub_t3_plan_template.py check --file docs/shared/t3-plan-template.md
 ```
 
 2. **Format-lint vs templates (advisory).** If the repo has a PR-body format-lint workflow or script, compare its required fields to `.github/PULL_REQUEST_TEMPLATE.md` and the standards skill PR section. Report mismatches in the handback. When fields disagree, treat as drift: outcome **changed** when you can fix templates/skill text in scope, or **blocked** when CI rules are unclear or out of scope. The format check itself stays **advisory** — it does not block APPROVE on the standards PR.

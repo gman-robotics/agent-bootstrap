@@ -1,7 +1,7 @@
 ---
 name: create-repo-standards
 description: "Interview a repository and generate a project-local standards-<repo> skill plus GitHub PR/issue templates so agents follow one PR format, issue format, planning rules, implementation workflow, and verification pointers. Use for /create-repo-standards on a manifest project. Do not run on agent-bootstrap hub-only Markdown unless explicitly asked."
-version: 1.0.5
+version: 1.0.6
 ---
 
 # create-repo-standards
@@ -109,7 +109,13 @@ python3 /path/to/agent-bootstrap/scripts/hub_pull_request_template.py check --fi
 
 Do not invent a second template shape in the standards skill prose.
 2. **Issue format** — Problem; acceptance criteria; non-goals; verification plan. Note: issue forms must not reference labels the repo lacks (see step 4).
-3. **Planning** — When to use `architect` vs `plan-code-review-workflow`; what a plan must contain (files, risks, named checks per **sequence-verifiable-units**).
+3. **Planning** — When to use `architect` vs `plan-code-review-workflow`; what a plan must contain (files, risks, named checks per **sequence-verifiable-units**). For **Tier T3** (infra, migration, new service), plans must start from hub `docs/shared/t3-plan-template.md` — three header lines (`TLDR:`, `Freshness check:`, `Real user problem? y/n`) before any other content; tier table in `docs/shared/repo-standards-practice.md`. Install the template file in this repo (non–arm projects only):
+
+```bash
+mkdir -p docs/shared
+python3 /path/to/agent-bootstrap/scripts/hub_t3_plan_template.py copy --out docs/shared/t3-plan-template.md
+python3 /path/to/agent-bootstrap/scripts/hub_t3_plan_template.py check --file docs/shared/t3-plan-template.md
+```
 4. **Implementation** — TDD order (`write-tests` — hub skill at `skills/write-tests/` when bootstrapped from agent-bootstrap); implementer **Pre-PR ub-mode dev flow** (run dryer, crapper, and mutator on new code before the PR via `bash scripts/ub_gates_container.sh`, no host installs; `crapper --threshold 10`, `dryer --threshold 0.8` after `rm -f .metrics/dry.edn`, mutator on changed lines); CI **`ub-gates`** on every `push` / `pull_request` calls `scripts/run_ub_gates_ci.sh`, which defaults to blocking (`UB_GATES_ADVISORY=0`). Advisory mode is only `scripts/run_ub_gates_report.sh` or `UB_GATES_ADVISORY=1`. Scope is changed functions (crapper) and changed lines (dryer, mutator). Test paths, `.pyi`, and `.d.ts` are out of scope. Debt in untouched old functions does not block. A mutator skip is `skipped_mutator` and fails. A 20-minute mutator timeout is reported and does not block. No waiver: fix blocking findings on changed code, or escalate to the CoS. The PR `Gates:` section reports the real results (`docs/shared/ub-mode-practice.md`, GMA-411); commit message style.
 5. **Verification** — Pointer to `verify-<app>` if present. **Gates / thresholds:** Run dryer, crapper, and mutator through `bash scripts/ub_gates_container.sh` (`docker run --rm`, no host installs). A missing tool is `skipped_tools_missing` or `tool_error` and fails in blocking mode. Mirror `docs/shared/ub-mode-practice.md` (blocking by default). Cite real test files or workflow steps the pass bar depends on.
 
@@ -120,6 +126,7 @@ Mirror hub `docs/shared/ub-mode-practice.md` when the repo adopts ub-mode. State
 | Artifact | Action |
 | --- | --- |
 | `.github/PULL_REQUEST_TEMPLATE.md` | Same `hub_pull_request_template.py copy` / `check` from `docs/shared/hub-pull-request-template.md` starting at `Tier:` (per-header HTML hints are in that body). After copy, run placeholder self-check (step 5) |
+| `docs/shared/t3-plan-template.md` | `hub_t3_plan_template.py copy` / `check` from hub `docs/shared/t3-plan-template.md` starting at `TLDR:` (T3 plans; skip when this repo is arm-only) |
 | `.github/ISSUE_TEMPLATE/config.yml` | Only keys GitHub honors: `blank_issues_enabled` and `contact_links`. Do **not** use ignored keys such as `issue_templates:` (list templates as files in the same directory instead) |
 | `.github/ISSUE_TEMPLATE/` | One template per common issue type; **list repo labels first** — omit `labels:` when a label is missing. Add a `question` form **only** if the `question` label exists |
 | `STANDARDS.md` or `CONTRIBUTING.md` section | Optional human-readable mirror; link to the skill path |

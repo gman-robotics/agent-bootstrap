@@ -35,6 +35,24 @@ Review round caps and autonomy approvers per tier: `docs/shared/review-autonomy-
 
 `create-repo-standards` copies this table into each generated `standards-<repo>` skill. Repeat tier hints in an HTML comment **under** the `Tier:` line in `.github/PULL_REQUEST_TEMPLATE.md` (not only in one top-of-file comment block).
 
+## T3 plan template (non–arm repos)
+
+For **T3** tier work, start plan documents from the hub canonical file `docs/shared/t3-plan-template.md`. The plan body must open with these three labels in order (before any other plan content):
+
+1. `TLDR:` — at most 5 lines; plain words; what changes and why.
+2. `Freshness check:` — when the plan picks a new dependency or external API, name the newest release or docs version checked and recent community reports (issues, changelogs, forum posts), each with its date; otherwise write exactly `Freshness: n/a (no new dependency or API)`.
+3. `Real user problem? y/n` — plus one line on why.
+
+Install per-repo copies at `docs/shared/t3-plan-template.md` (same relative path as the hub):
+
+```bash
+mkdir -p docs/shared
+python3 /path/to/agent-bootstrap/scripts/hub_t3_plan_template.py copy --out docs/shared/t3-plan-template.md
+python3 /path/to/agent-bootstrap/scripts/hub_t3_plan_template.py check --file docs/shared/t3-plan-template.md
+```
+
+Do not use this template for arm-only plan flows (arm is on hold in the hub).
+
 ## Generated artifact
 
 `standards-<repo>/SKILL.md` only in harness folders the project **already uses** (do not create `.claude/`, `.grok/`, or Cline-only paths unless that harness is present).

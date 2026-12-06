@@ -1,4 +1,7 @@
 ## Current Focus
+**T3 plan header** (2026-12-06, branch `dex/t3-plan-header`): Hub canonical `docs/shared/t3-plan-template.md` + `hub_t3_plan_template.py`; wired through `repo-standards-practice`, `create-repo-standards`, `maintain-repo-standards`. Docs only (T0). arm untouched.
+
+## Prior Focus
 **GMA-647 training-phase-selection** (2026-11-20, branch `bo/training-phase-selection`): Add a generic hub skill with coaching principles for choosing the next training phase. Docs and skills only. Do not self-merge.
 
 ## Prior Focus
