@@ -492,6 +492,83 @@ class TicketHistoryTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("cap_exception_refused_replan", out)
 
+    def test_check_round_exit_codes_for_ticket_errors(self) -> None:
+        linear = "Linear: https://linear.app/gman/issue/GMA-1\n"
+        empty_prior = {"comments": []}
+        cases = [
+            ("Tier: T1\n", "ticket_missing"),
+            ("Refs GMA-1 and GMA-2\n", "ticket_ambiguous"),
+        ]
+        for body, status in cases:
+            with self.subTest(body=body):
+                current = {"headRefOid": "a", "body": body, "labels": [], "comments": []}
+                with tempfile.TemporaryDirectory() as tmp:
+                    cur, prior = Path(tmp) / "cur.json", Path(tmp) / "prior.json"
+                    cur.write_text(json.dumps(current))
+                    prior.write_text(json.dumps(empty_prior))
+                    code, out, _ = _run(
+                        "check-round", "--tier", "T1", "--pr-json", str(cur),
+                        "--prior-pr-json", str(prior),
+                    )
+                self.assertEqual(code, 3)
+                self.assertTrue(out.startswith(status))
+
+        current = {"headRefOid": "a", "body": linear, "labels": [], "comments": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            cur = Path(tmp) / "cur.json"
+            cur.write_text(json.dumps(current))
+            code, out, _ = _run("check-round", "--tier", "T1", "--pr-json", str(cur))
+        self.assertEqual(code, 3)
+        self.assertIn("ticket_siblings_required", out)
+
+    def test_ticket_invalid_arg_exits_3(self) -> None:
+        from unittest import mock
+
+        data = {"headRefOid": "a", "body": "", "labels": [], "comments": []}
+        with mock.patch.object(rp, "_pr_view", return_value=data):
+            code, out, _ = _run("check-round", "--tier", "T1", "--pr", "1", "--ticket", "BAD")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("ticket_invalid"))
+
+    def test_ok_check_round_exits_0(self) -> None:
+        from unittest import mock
+
+        data = {
+            "headRefOid": "bbb",
+            "body": "Linear: https://linear.app/gman/issue/GMA-9\n",
+            "labels": [],
+            "comments": [],
+        }
+
+        def fake_run(argv, **kwargs):  # type: ignore[no-untyped-def]
+            if argv[1] == "search":
+                return mock.Mock(stdout=json.dumps([]))
+            if argv[1] == "pr":
+                return mock.Mock(stdout=json.dumps(data))
+            if argv[1] == "repo":
+                return mock.Mock(stdout=json.dumps({"nameWithOwner": "o/r"}))
+            raise AssertionError(argv)
+
+        with mock.patch.object(rp.subprocess, "run", side_effect=fake_run):
+            code, out, _ = _run("check-round", "--tier", "T1", "--pr", "9")
+        self.assertEqual((code, out), (0, "ok round=1 cap=2"))
+
+    def test_parse_linear_empty_value_is_missing(self) -> None:
+        self.assertEqual(rp.parse_ticket_from_body("Linear:\n"), (None, "ticket_missing"))
+        self.assertEqual(rp.parse_ticket_from_body("Linear: n/a\n"), (None, "ticket_missing"))
+
+    def test_run_gh_json_uses_check_true(self) -> None:
+        from unittest import mock
+
+        done = mock.Mock(stdout="{}")
+        with mock.patch.object(rp.subprocess, "run", return_value=done) as run:
+            rp._run_gh_json(["gh", "version"])
+        run.assert_called_once_with(["gh", "version"], check=True, capture_output=True, text=True)
+
+    def test_valid_verdict_comment_does_not_warn(self) -> None:
+        line = "Verdict: REVISE @abcdef1 (round 1/2, grok-4.7 high)"
+        self.assertEqual(rp.verdict_warnings_from_comments([{"body": line + "\n"}]), [])
+
     def test_malformed_verdict_comment_warns(self) -> None:
         current = {
             "headRefOid": "abc",
