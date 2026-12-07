@@ -4,7 +4,7 @@
 
 **Task**: Branch `dex/gma-709-check-round-linear-fetch` — exact-issue Linear GraphQL + pagination; malformed payload → `linear_error`; CoS header token match; finalize preserves `unchanged_sha` / `cap_exception_refused_replan`; `--ticket` on ambiguous body.
 
-**Verification**: PR #65; `tests.test_review_policy` 121 OK; `discover` 488 OK (skipped=4) at head (pending CI ub-gates).
+**Verification**: PR #65 at head `8b7773bc`; CI green including ub-gates; `tests.test_review_policy` 121 OK; `discover` 488 OK (skipped=4).
 
 ## 2026-12-07 — GMA-706 T3 round 5 CoS note (stacked on #63)
 
