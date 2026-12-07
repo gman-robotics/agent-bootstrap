@@ -589,7 +589,7 @@ def _linear_body_from_comment_node(node: object) -> str:
 
 
 def _linear_bodies_from_comment_nodes(nodes: object) -> list[str]:
-    if nodes is None or not isinstance(nodes, list):
+    if not isinstance(nodes, list):
         raise LinearError("issue comments nodes invalid")
     return [_linear_body_from_comment_node(node) for node in nodes]
 

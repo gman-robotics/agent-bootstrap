@@ -1253,6 +1253,10 @@ class LinearGraphqlTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("linear_error round=5 cap=4"))
 
+    def test_linear_bodies_from_non_list_nodes_raises(self) -> None:
+        with self.assertRaises(rp.LinearError):
+            rp._linear_bodies_from_comment_nodes({})
+
     def test_fetch_linear_invalid_comment_node_linear_error(self) -> None:
         from unittest import mock
 
