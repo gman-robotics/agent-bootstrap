@@ -348,6 +348,24 @@ class ParseTicketIdTests(unittest.TestCase):
         body = "Linear: https://linear.app/gman/issue/GMA-111\n"
         self.assertEqual(rp.resolve_ticket_for_check("gma-222", body), (None, "ticket_mismatch"))
 
+    def test_resolve_ticket_explicit_ok_when_body_missing_ticket(self) -> None:
+        body = "Tier: T1\nSummary: no linear line\n"
+        self.assertEqual(rp.resolve_ticket_for_check("GMA-222", body), ("GMA-222", None))
+
+    def test_explicit_body_ticket_conflict_unit(self) -> None:
+        self.assertTrue(
+            rp.explicit_body_ticket_conflict("GMA-2", "GMA-1", None),
+        )
+        self.assertFalse(
+            rp.explicit_body_ticket_conflict("GMA-1", "GMA-1", None),
+        )
+        self.assertFalse(
+            rp.explicit_body_ticket_conflict("GMA-1", None, "ticket_missing"),
+        )
+        self.assertFalse(
+            rp.explicit_body_ticket_conflict("GMA-1", "GMA-2", "ticket_ambiguous"),
+        )
+
     def test_resolve_ticket_invalid_arg(self) -> None:
         self.assertEqual(rp.resolve_ticket_for_check("bad", "")[1], "ticket_invalid")
 
@@ -992,6 +1010,105 @@ class Gma706CosNoteTests(unittest.TestCase):
     def test_has_valid_cos_note_unit(self) -> None:
         self.assertTrue(rp.has_valid_cos_extra_round_note([self.COS_OK], POLICY))
         self.assertFalse(rp.has_valid_cos_extra_round_note([self.COS_NO_TOM], POLICY))
+
+    def test_t1_cap_plus_one_not_blocked_by_missing_linear_key(self) -> None:
+        from unittest import mock
+
+        data = {
+            "headRefOid": "bbbbbbb",
+            "body": "Linear: https://linear.app/gman/issue/GMA-901\n",
+            "labels": [{"name": "small"}],
+            "comments": [
+                {"body": "Verdict: REVISE @aaaaaaa (round 1/2, grok-4.7 high)"},
+                {"body": "Verdict: REVISE @ccccccc (round 2/2, grok-4.7 high)"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            pr_path = Path(tmp) / "pr.json"
+            prior = Path(tmp) / "prior.json"
+            prior.write_text(json.dumps({"comments": []}))
+            pr_path.write_text(json.dumps(data))
+            with mock.patch.dict("os.environ", {}, clear=True):
+                code, out = _run(
+                    "check-round",
+                    "--tier",
+                    "T1",
+                    "--pr-json",
+                    str(pr_path),
+                    "--prior-pr-json",
+                    str(prior),
+                )[:2]
+        self.assertEqual((code, out.split(" (")[0]), (3, "cap_plus_one_needs_morgan round=3 cap=2"))
+
+
+class LinearGraphqlTests(unittest.TestCase):
+    def test_linear_graphql_requires_api_key(self) -> None:
+        from unittest import mock
+
+        with mock.patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(rp.LinearError):
+                rp._linear_graphql("query {}", {})
+
+    def test_linear_graphql_parses_success_payload(self) -> None:
+        from unittest import mock
+
+        payload = json.dumps({"data": {"searchIssues": {"nodes": []}}}).encode()
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return payload
+
+        with mock.patch.dict("os.environ", {"LINEAR_API_KEY": "test-key"}, clear=False):
+            with mock.patch.object(rp.urllib.request, "urlopen", return_value=Resp()):
+                data = rp._linear_graphql(rp.LINEAR_SEARCH_ISSUE_COMMENTS, {"term": "GMA-1"})
+        self.assertEqual(data, {"searchIssues": {"nodes": []}})
+
+    def test_linear_graphql_raises_on_graphql_errors(self) -> None:
+        from unittest import mock
+
+        payload = json.dumps({"errors": [{"message": "bad"}]}).encode()
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return payload
+
+        with mock.patch.dict("os.environ", {"LINEAR_API_KEY": "test-key"}, clear=False):
+            with mock.patch.object(rp.urllib.request, "urlopen", return_value=Resp()):
+                with self.assertRaises(rp.LinearError):
+                    rp._linear_graphql("query {}", {})
+
+    def test_linear_graphql_raises_on_network_error(self) -> None:
+        from unittest import mock
+
+        with mock.patch.dict("os.environ", {"LINEAR_API_KEY": "test-key"}, clear=False):
+            with mock.patch.object(
+                rp.urllib.request, "urlopen", side_effect=rp.urllib.error.URLError("down"),
+            ):
+                with self.assertRaises(rp.LinearError):
+                    rp._linear_graphql("query {}", {})
+
+    def test_fetch_linear_comment_bodies_extracts_nodes(self) -> None:
+        from unittest import mock
+
+        data = {
+            "searchIssues": {
+                "nodes": [{"comments": {"nodes": [{"body": "a"}, {"body": "b"}]}}],
+            },
+        }
+        with mock.patch.object(rp, "_linear_graphql", return_value=data):
+            self.assertEqual(rp.fetch_linear_comment_bodies("GMA-9"), ["a", "b"])
 
 
 class MorganOkTests(unittest.TestCase):

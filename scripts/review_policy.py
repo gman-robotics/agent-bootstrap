@@ -211,6 +211,12 @@ def normalize_ticket_arg(explicit: str) -> str:
     return ticket
 
 
+def explicit_body_ticket_conflict(
+    arg_ticket: str, body_ticket: str | None, body_problem: str | None,
+) -> bool:
+    return body_problem is None and body_ticket is not None and arg_ticket != body_ticket
+
+
 def resolve_ticket_for_check(explicit: str | None, body: str) -> tuple[str | None, str | None]:
     body_ticket, body_problem = parse_ticket_from_body(body)
     if explicit:
@@ -218,7 +224,7 @@ def resolve_ticket_for_check(explicit: str | None, body: str) -> tuple[str | Non
             arg_ticket = normalize_ticket_arg(explicit)
         except ValueError:
             return None, "ticket_invalid"
-        if body_ticket and body_problem is None and arg_ticket != body_ticket:
+        if explicit_body_ticket_conflict(arg_ticket, body_ticket, body_problem):
             return None, "ticket_mismatch"
         return arg_ticket, None
     if body_problem:
@@ -645,7 +651,6 @@ def _check_round(policy: dict, args: argparse.Namespace) -> int:
             print(warning, file=sys.stderr)
         history = ticket_verdict_history(data, prior_data)
         status, round_no = next_round(policy, history, data["headRefOid"], args.tier, labels)
-        cos_ok = True
         if needs_t3_cos_note_check(args.tier, round_no, cap):
             assert ticket is not None
             bodies, linear_err = load_linear_comment_bodies(ticket, args.linear_comments_json)
@@ -653,9 +658,11 @@ def _check_round(policy: dict, args: argparse.Namespace) -> int:
                 emit_check_round(linear_err, round_no, cap)
                 return check_round_fail_exit()
             cos_ok = has_valid_cos_extra_round_note(bodies, policy)
-        status = finalize_check_round_status(
-            policy, args.tier, round_no, cap, status, args.morgan_ok, cos_ok,
-        )
+            status = finalize_check_round_status(
+                policy, args.tier, round_no, cap, status, args.morgan_ok, cos_ok,
+            )
+        else:
+            status = apply_morgan_ok(status, args.morgan_ok, policy)
         emit_check_round(status, round_no, cap)
     except GhError:
         emit_check_round("gh_error", 0, cap)
