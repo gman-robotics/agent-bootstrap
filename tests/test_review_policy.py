@@ -623,6 +623,7 @@ class TicketHistoryTests(unittest.TestCase):
                 self.assertEqual(code, 3, "ticket error paths must exit 3, not 1")
                 self.assertNotEqual(code, 1)
                 self.assertTrue(out.startswith(status))
+                self.assertIn("round=0", out)
 
         current = {"headRefOid": "a", "body": linear, "labels": [], "comments": []}
         with tempfile.TemporaryDirectory() as tmp:
@@ -632,6 +633,7 @@ class TicketHistoryTests(unittest.TestCase):
         self.assertEqual(code, 3, "ticket_siblings_required must exit 3")
         self.assertNotEqual(code, 1)
         self.assertIn("ticket_siblings_required", out)
+        self.assertIn("round=0", out)
 
     def test_ticket_invalid_arg_exits_3(self) -> None:
         from unittest import mock
@@ -642,6 +644,7 @@ class TicketHistoryTests(unittest.TestCase):
         self.assertEqual(code, 3, "ticket_invalid must exit 3")
         self.assertNotEqual(code, 1)
         self.assertTrue(out.startswith("ticket_invalid"))
+        self.assertIn("round=0", out)
 
     def test_ok_check_round_exits_0(self) -> None:
         from unittest import mock
