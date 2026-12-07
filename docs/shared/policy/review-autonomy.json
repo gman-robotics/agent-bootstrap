@@ -17,7 +17,7 @@
     "merge-greenfield-poc-no-ci": "self",
     "merge-approved-pr": "morgan",
     "system-install-pinned": "morgan",
-    "review-cap-plus-one-small": "morgan",
+    "review-cap-plus-one": "morgan",
     "merge-docs-only-final-revise-no-must-fix": "morgan",
     "clear-defaults": "morgan",
     "prod-migration": "tom",

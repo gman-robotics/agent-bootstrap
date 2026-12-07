@@ -1,23 +1,13 @@
 ## Current Focus
-**T3 plan header** (2026-12-06, branch `dex/t3-plan-header`, PR #61): Hub canonical `docs/shared/t3-plan-template.md`, `scripts/hub_t3_plan_template.py`, tests; repo-standards skills updated. T0 template/skill scope (not docs-only). arm untouched.
+**GMA-676 review cap per ticket** (2026-12-07, branch `dex/gma-676-cap-per-ticket`): r2 review fixes — cap+1 sticks via verdict round/cap; Linear ambiguity; gh errors; prior+pr merge. PR #63; do not self-merge.
 
-## Prior Focus
-**GMA-647 training-phase-selection** (2026-11-20, branch `bo/training-phase-selection`): Add a generic hub skill with coaching principles for choosing the next training phase. Docs and skills only. Do not self-merge.
-
-## Prior Focus
-**GMA-410 follow-up** (2026-10-26, branch `dex/gma-410-followup`, PR #48): Blair REVISE on #47 — unified `Tier:` PR template copy + grok `source.md` sync test; CI green at `570319f`.
-
-## Prior Focus
-**GMA-410 agent harness files** (2026-10-26, PR #47 merged `3c1c78c`): harness sync script + hub PR template + blast-radius in review; advisory PR-body CI.
-
-## Prior Focus
-**GMA-410 verify-skill ub follow-up** (2026-10-26, branch `dex/gma-410-verify-ub`, PR #46): ub gates in create/maintain-verification-skill + `tool_error` outcome; #45 companion/outcome fixes.
-
-## Prior Focus
-**GMA-410 ub-mode dev flow** (2026-10-26): Pre-PR dryer, crapper and mutator run locally through `bash scripts/ub_gates_container.sh` (`--rm` container, blocking); CI `ub-gates` blocking job; reviewer CI confirmation only at head SHA.
-
-## Prior Focus
-**Compound-loop borrow** (2026-10-05, branch `borrow-compound-loop`): Independent rewrites of EveryInc/compound-engineering-plugin (MIT) as `compound`, `compound-refresh`, `ideate`, `strategy`, and `lfg`. Hooks in plan, grill, LEARN, expert-pr-review, arena, and pstack-principles. No plugin tree vendored. Live-gated before INDEX listing.
+## Prior focus (recent)
+- **T3 plan header** (2026-12-06, `dex/t3-plan-header`, PR #61): hub `t3-plan-template.md` + install script.
+- **GMA-647 training-phase-selection** (2026-11-20): hub skill for training phase choice.
+- **GMA-410 follow-up** (2026-10-26, PR #48): PR template / grok sync at `570319f`.
+- **GMA-410 agent harness files** (PR #47 merged `3c1c78c`): harness sync + hub PR template.
+- **GMA-410 verify-ub / ub dev flow** (PR #46+): ub gates in verification skills + CI `ub-gates`.
+- **Compound-loop borrow** (2026-10-05): `compound`, `compound-refresh`, `ideate`, `strategy`, `lfg` skills.
 
 # Active Context: Multi-Agent Skills Hub
 
