@@ -115,24 +115,37 @@ class NextRoundTests(unittest.TestCase):
         history = [_v("abcdef1", 1)]
         self.assertEqual(rp.next_round(POLICY, history, "abcdef1234", "T1"), ("unchanged_sha", 2))
 
-    def test_second_round_ok_then_cap(self) -> None:
+    def test_second_round_ok_then_cap_plus_one(self) -> None:
         self.assertEqual(rp.next_round(POLICY, [_v("1111111", 1)], "2222222", "T1"), ("ok", 2))
         history = [_v("1111111", 1), _v("2222222", 2)]
-        self.assertEqual(rp.next_round(POLICY, history, "3333333", "T1"), ("cap_reached", 3))
+        self.assertEqual(rp.next_round(POLICY, history, "3333333", "T1"), ("cap_plus_one_needs_morgan", 3))
 
-    def test_cap_plus_one_only_for_small(self) -> None:
+    def test_cap_plus_one_once_per_ticket_any_tier(self) -> None:
         history = [_v("1111111", 1), _v("2222222", 2)]
         self.assertEqual(rp.next_round(POLICY, history, "3333333", "T0"), ("cap_plus_one_needs_morgan", 3))
-        self.assertEqual(rp.next_round(POLICY, history, "3333333", "T1", ["small"]),
+        self.assertEqual(rp.next_round(POLICY, history, "3333333", "T1"),
                          ("cap_plus_one_needs_morgan", 3))
         history.append(_v("3333333", 3))
-        self.assertEqual(rp.next_round(POLICY, history, "4444444", "T0"), ("cap_reached", 4))
+        self.assertEqual(
+            rp.next_round(POLICY, history, "4444444", "T0"),
+            ("cap_exception_refused_replan", 4),
+        )
 
-    def test_t3_has_four_rounds_and_no_plus_one(self) -> None:
+    def test_second_cap_exception_refused_replan(self) -> None:
+        history = [_v("1111111", 1), _v("2222222", 2), _v("3333333", 3)]
+        self.assertEqual(
+            rp.next_round(POLICY, history, "4444444", "T1"),
+            ("cap_exception_refused_replan", 4),
+        )
+
+    def test_t3_base_cap_then_one_ticket_exception(self) -> None:
         history = [_v(f"{i}" * 7, i, cap=4) for i in range(1, 4)]
         self.assertEqual(rp.next_round(POLICY, history, "9999999", "T3"), ("ok", 4))
         history.append(_v("4444444", 4, cap=4))
-        self.assertEqual(rp.next_round(POLICY, history, "9999999", "T3"), ("cap_reached", 5))
+        self.assertEqual(
+            rp.next_round(POLICY, history, "9999999", "T3"),
+            ("cap_plus_one_needs_morgan", 5),
+        )
 
 
 class ApproverTests(unittest.TestCase):
@@ -227,9 +240,47 @@ class CliArgTests(unittest.TestCase):
         with mock.patch.object(rp.subprocess, "run", return_value=done) as run:
             self.assertEqual(_run("check-round", "--tier", "T1", "--pr", "7")[:2], (0, "ok round=1 cap=2"))
         run.assert_called_once_with(
-            ["gh", "pr", "view", "7", "--json", "headRefOid,comments,labels"],
+            ["gh", "pr", "view", "7", "--json", "headRefOid,comments,labels,body,number"],
             check=True, capture_output=True, text=True,
         )
+
+
+class TicketHistoryTests(unittest.TestCase):
+    def test_parse_ticket_from_linear_line(self) -> None:
+        body = "Tier: T1\nLinear: https://linear.app/gman-personal-projects/issue/GMA-676/foo\n"
+        self.assertEqual(rp.parse_ticket_id(body), "GMA-676")
+
+    def test_superseding_pr_inherits_ticket_round_count(self) -> None:
+        prior = {
+            "headRefOid": "ccccccc",
+            "labels": [],
+            "comments": [
+                {"body": "Verdict: REVISE @aaaaaaa (round 1/2, grok-4.7 high)"},
+                {"body": "Verdict: REVISE @bbbbbbb (round 2/2, grok-4.7 high)"},
+            ],
+        }
+        current = {"headRefOid": "ddddddd", "labels": [], "comments": []}
+        history = rp.ticket_verdict_history(current, [prior])
+        status, round_no = rp.next_round(POLICY, history, current["headRefOid"], "T1")
+        self.assertEqual((status, round_no), ("cap_plus_one_needs_morgan", 3))
+
+    def test_check_round_aggregates_prior_pr_json(self) -> None:
+        prior = {
+            "headRefOid": "bbbbbbb",
+            "labels": [],
+            "comments": [{"body": "Verdict: REVISE @aaaaaaa (round 1/2, grok-4.7 high)"}],
+        }
+        current = {"headRefOid": "ccccccc", "labels": [], "comments": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            prior_path = Path(tmp) / "prior.json"
+            cur_path = Path(tmp) / "cur.json"
+            prior_path.write_text(json.dumps(prior))
+            cur_path.write_text(json.dumps(current))
+            code, out, _ = _run(
+                "check-round", "--tier", "T1", "--pr-json", str(cur_path),
+                "--prior-pr-json", str(prior_path),
+            )
+            self.assertEqual((code, out), (0, "ok round=2 cap=2"))
 
 
 class MorganOkTests(unittest.TestCase):
@@ -250,8 +301,15 @@ class MorganOkTests(unittest.TestCase):
             {"body": "Verdict: REVISE @ccccccc (round 2/2, grok-4.7 high)"},
         ]}
 
-    def test_morgan_ok_does_not_lift_cap_reached(self) -> None:
-        self.assertEqual(self._check(self._two_rounds("bbbbbbb", [])), (3, "cap_reached round=3 cap=2"))
+    def test_morgan_ok_does_not_lift_past_ticket_exception(self) -> None:
+        data = self._two_rounds("bbbbbbb", [])
+        data["comments"].append({"body": "Verdict: REVISE @ddddddd (round 3/2, grok-4.7 high)"})
+        self.assertEqual(self._check(data), (3, "cap_exception_refused_replan round=4 cap=2"))
+
+    def test_morgan_ok_does_not_lift_cap_exception_refused(self) -> None:
+        data = self._two_rounds("bbbbbbb", [])
+        data["comments"].append({"body": "Verdict: REVISE @ddddddd (round 3/2, grok-4.7 high)"})
+        self.assertEqual(self._check(data, "--morgan-ok"), (3, "cap_exception_refused_replan round=4 cap=2"))
 
     def test_morgan_ok_does_not_lift_unchanged_sha(self) -> None:
         self.assertEqual(self._check(self._two_rounds("ccccccc", ["small"])),

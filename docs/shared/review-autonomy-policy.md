@@ -11,9 +11,15 @@ file. Change the JSON, not this page, when a rule changes.
 - The cap comes from the PR `Tier:` (T0–T3, see **Tier scale** in
   `docs/shared/repo-standards-practice.md`). A PR is "small" when it is a
   small tier or carries a small label; a small PR uses the small cap.
+- **Rounds are counted per Linear ticket** (`GMA-123` from the PR `Linear:`
+  line), not per PR. A superseding PR for the same ticket inherits prior
+  verdicts from other PRs on that ticket (`check-round` with `--pr` searches
+  them via `gh search prs`).
 - No new round on an unchanged head SHA.
-- One round past the cap is allowed only on a small PR, and only with the
-  approver named in `review.cap_plus_one_approver`.
+- **One extra round per ticket** (not per PR): when the ticket has used its
+  base cap, the next round needs the approver in
+  `review.cap_plus_one_approver`. A second extra-round request on the same
+  ticket stops with `cap_exception_refused_replan` (re-plan decision needed).
 - The verdict comment's first line is
   `Verdict: APPROVE|REVISE @sha (round N/cap, model)`.
 
@@ -24,14 +30,12 @@ python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1
 python3 scripts/review_policy.py lint-verdict "Verdict: ..."
 ```
 
-`check-round` reads the PR head and its verdict comments with `gh pr view`
-and prints `ok`, `unchanged_sha`, `cap_reached`, or
-`cap_plus_one_needs_<approver>`. Anything but `ok` means stop and ask.
+`check-round` reads the PR head and verdict comments with `gh pr view`
+and prints `ok`, `unchanged_sha`, `cap_reached`, `cap_exception_refused_replan`,
+or `cap_plus_one_needs_<approver>`. Anything but `ok` means stop and ask.
 Several verdicts on one SHA count as one round. After the approver OKs the
-extra round, rerun with `--morgan-ok`.
-
-Docs PRs are T0 on the tier scale, so they are small. A docs PR filed at a
-higher tier needs the `small` label to get the small cap and the extra round.
+extra round, rerun with `--morgan-ok`. For tests or offline use, pass
+`--prior-pr-json` (repeatable) for sibling PR snapshots on the same ticket.
 
 Merges: `merge_approver` reads the JSON. A must-fix blocks every merge. An
 APPROVE merges by `merge-approved-pr` (or `merge-greenfield-poc-no-ci`). A

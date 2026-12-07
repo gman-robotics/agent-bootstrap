@@ -1,5 +1,11 @@
 # Progress: Multi-Agent Skills Hub
 
+## 2026-12-07 — GMA-676 review cap per ticket
+
+**Task**: Branch `dex/gma-676-cap-per-ticket` — ticket-scoped round counts, superseding PR inheritance via `--prior-pr-json` / `gh search`, one extra round per ticket, `cap_exception_refused_replan` on a second exception.
+
+**Verification**: `python3 -m unittest discover -s tests` — Ran 402, OK (skipped=4); ub-gates skipped locally (no docker).
+
 ## 2026-12-06 — T3 plan template header (PR #61)
 
 **Task**: Branch `dex/t3-plan-header` — hub `docs/shared/t3-plan-template.md` + `scripts/hub_t3_plan_template.py`; repo-standards install paths. Tom approved header on big plans 2026-12-06.

@@ -1,4 +1,7 @@
 ## Current Focus
+**GMA-676 review cap per ticket** (2026-12-07, branch `dex/gma-676-cap-per-ticket`): `scripts/review_policy.py` counts rounds per Linear ticket; one cap exception per ticket; policy doc updated. PR open; do not self-merge.
+
+## Prior Focus
 **T3 plan header** (2026-12-06, branch `dex/t3-plan-header`, PR #61): Hub canonical `docs/shared/t3-plan-template.md`, `scripts/hub_t3_plan_template.py`, tests; repo-standards skills updated. T0 template/skill scope (not docs-only). arm untouched.
 
 ## Prior Focus
