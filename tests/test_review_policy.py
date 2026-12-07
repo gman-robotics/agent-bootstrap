@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
@@ -303,6 +304,15 @@ class ParseTicketIdTests(unittest.TestCase):
     def test_linear_compact_colon_ticket_parses(self) -> None:
         self.assertEqual(rp.parse_ticket_from_body("Linear:GMA-808\n"), ("GMA-808", None))
 
+    def test_linear_header_value_split_preserves_suffix(self) -> None:
+        self.assertEqual(rp._linear_header_value("Linear: part:sub"), "part:sub")
+        self.assertEqual(rp._linear_header_value("Linear: N/A"), "N/A")
+
+    def test_fallback_token_count_boundaries(self) -> None:
+        self.assertEqual(rp._fallback_ticket_from_tokens("GMA-1"), ("GMA-1", None))
+        self.assertEqual(rp._fallback_ticket_from_tokens("GMA-1 GMA-2"), (None, "ticket_ambiguous"))
+        self.assertEqual(rp._fallback_ticket_from_tokens("none"), (None, "ticket_missing"))
+
     def test_linear_na_is_missing(self) -> None:
         self.assertEqual(rp.parse_ticket_from_body("Linear: N/A\n"), (None, "ticket_missing"))
 
@@ -514,6 +524,36 @@ class TicketHistoryTests(unittest.TestCase):
             )
         self.assertEqual(code, 3)
         self.assertIn("cap_exception_refused_replan", out)
+
+    def test_check_round_returns_int_three_on_ticket_err(self) -> None:
+        empty_prior = {"comments": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            cur = Path(tmp) / "cur.json"
+            prior = Path(tmp) / "prior.json"
+            cur.write_text(json.dumps({
+                "headRefOid": "a", "body": "Tier: T1\n", "labels": [], "comments": [],
+            }))
+            prior.write_text(json.dumps(empty_prior))
+            args = argparse.Namespace(
+                pr_json=cur, pr=None, ticket=None, tier="T1", label=[],
+                prior_pr_json=[prior], morgan_ok=False,
+            )
+            self.assertEqual(rp._check_round(POLICY, args), 3)
+
+    def test_check_round_returns_int_three_on_siblings_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cur = Path(tmp) / "cur.json"
+            cur.write_text(json.dumps({
+                "headRefOid": "a",
+                "body": "Linear: https://linear.app/gman/issue/GMA-2\n",
+                "labels": [],
+                "comments": [],
+            }))
+            args = argparse.Namespace(
+                pr_json=cur, pr=None, ticket=None, tier="T1", label=[],
+                prior_pr_json=[], morgan_ok=False,
+            )
+            self.assertEqual(rp._check_round(POLICY, args), 3)
 
     def test_check_round_with_dex_pr63_r1_verdict_is_round_two(self) -> None:
         prior = {"comments": []}

@@ -117,24 +117,32 @@ def _ticket_from_linear_line(line: str) -> str | None:
     return match.group(1).upper() if match else None
 
 
-def parse_ticket_from_body(body: str) -> tuple[str | None, str | None]:
-    """Return (ticket_id, problem). problem is ticket_missing, ticket_ambiguous, or None."""
-    for line in body.splitlines():
-        if not line.strip().lower().startswith("linear:"):
-            continue
-        value = line.split(":", 1)[1].strip() if ":" in line else ""
-        if re.fullmatch(r"N/A", value, flags=re.I):
-            return None, "ticket_missing"
-        found = _ticket_from_linear_line(line)
-        if found:
-            return found, None
-        return None, "ticket_missing"
+def _linear_header_value(line: str) -> str:
+    return line.split(":", 1)[1].strip() if ":" in line else ""
+
+
+def _fallback_ticket_from_tokens(body: str) -> tuple[str | None, str | None]:
     tokens = unique_ticket_tokens(body)
     if len(tokens) == 1:
         return tokens[0], None
     if len(tokens) > 1:
         return None, "ticket_ambiguous"
     return None, "ticket_missing"
+
+
+def parse_ticket_from_body(body: str) -> tuple[str | None, str | None]:
+    """Return (ticket_id, problem). problem is ticket_missing, ticket_ambiguous, or None."""
+    for line in body.splitlines():
+        if not line.strip().lower().startswith("linear:"):
+            continue
+        value = _linear_header_value(line)
+        if re.fullmatch(r"N/A", value, flags=re.I):
+            return None, "ticket_missing"
+        found = _ticket_from_linear_line(line)
+        if found:
+            return found, None
+        return None, "ticket_missing"
+    return _fallback_ticket_from_tokens(body)
 
 
 def parse_ticket_id(body: str) -> str | None:
