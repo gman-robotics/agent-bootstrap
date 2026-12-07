@@ -4,7 +4,7 @@
 
 **Task**: Branch `dex/gma-706-t3-r5-cos-note` from `bcef1a54` — T3 cap+1 requires Linear CoS note + `--morgan-ok`; `--linear-comments-json` / `LINEAR_API_KEY`; verdict suffix in VERDICT_RE; gh/ticket_mismatch hardening from #63 review.
 
-**Verification**: pending push — target `tests.test_review_policy` 104 OK; full suite + ub-gates on CI head.
+**Verification**: PR #64 at head `8079c5d` — CI Ran 471 OK (skipped=1); ub-gates crapper/dryer/mutator exit 0; `tests.test_review_policy` 112 OK locally.
 
 ## 2026-12-07 — GMA-676 review cap per ticket
 
