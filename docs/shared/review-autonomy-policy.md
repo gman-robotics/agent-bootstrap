@@ -32,8 +32,9 @@ file. Change the JSON, not this page, when a rule changes.
   enough alone. The Linear issue must also carry a **CoS extra-round note**
   comment. The comment's first non-empty line must start with
   `CoS extra-round note` (see `t3_round5_cos_note` in the JSON), and the body
-  must include the phrase `Tom still wants this plan`. Without both Morgan OK
-  and that comment, `check-round` returns `t3_round5_needs_cos_note`. Comments
+  must include the phrase `Tom still wants this plan`. A valid CoS note without
+  `--morgan-ok` returns `cap_plus_one_needs_morgan`; a missing or invalid note
+  returns `t3_round5_needs_cos_note`. Comments
   come from `--linear-comments-json` (tests/offline) or a live Linear GraphQL
   fetch when `LINEAR_API_KEY` is set (never commit or log the key). If comments
   cannot be loaded, the status is `linear_error`.
