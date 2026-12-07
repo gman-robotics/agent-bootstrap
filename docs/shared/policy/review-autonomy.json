@@ -5,7 +5,11 @@
     "caps": {"T0": 2, "T1": 2, "T2": 2, "T3": 4},
     "small_tiers": ["T0"],
     "small_labels": ["small"],
-    "cap_plus_one_approver": "morgan"
+    "cap_plus_one_approver": "morgan",
+    "t3_round5_cos_note": {
+      "header_first_line": "CoS extra-round note",
+      "tom_confirmation": "Tom still wants this plan"
+    }
   },
   "approvers": ["self", "morgan", "tom"],
   "default_approver": "tom",

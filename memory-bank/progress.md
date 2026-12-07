@@ -1,5 +1,11 @@
 # Progress: Multi-Agent Skills Hub
 
+## 2026-12-07 — GMA-706 T3 round 5 CoS note (stacked on #63)
+
+**Task**: Branch `dex/gma-706-t3-r5-cos-note` from `bcef1a54` — T3 cap+1 requires Linear CoS note + `--morgan-ok`; `--linear-comments-json` / `LINEAR_API_KEY`; verdict suffix in VERDICT_RE; gh/ticket_mismatch hardening from #63 review.
+
+**Verification**: PR #64 at head `8079c5d` — CI Ran 471 OK (skipped=1); ub-gates crapper/dryer/mutator exit 0; `tests.test_review_policy` 112 OK locally.
+
 ## 2026-12-07 — GMA-676 review cap per ticket
 
 **Task**: Branch `dex/gma-676-cap-per-ticket` — ticket-scoped round counts, superseding PR inheritance via `--prior-pr-json` / `gh search`, one extra round per ticket, `cap_exception_refused_replan` on a second exception.
