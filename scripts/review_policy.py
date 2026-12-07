@@ -413,6 +413,14 @@ def _merge_gh_siblings(
     return snapshots, None
 
 
+def needs_gh_sibling_lookup(
+    prior_paths: list[Path], pr_json: Path | None, pr_cli: str | None,
+) -> bool:
+    if pr_cli is not None:
+        return True
+    return not prior_paths and pr_json is None
+
+
 def load_prior_pr_snapshots(
     ticket: str | None,
     current_number: int | None,
@@ -423,8 +431,7 @@ def load_prior_pr_snapshots(
     if err := prior_snapshot_load_error(ticket, prior_paths, pr_json, pr_cli):
         return [], err
     snapshots = _snapshots_from_paths(prior_paths)
-    needs_gh = pr_cli is not None or (not prior_paths and pr_json is None)
-    if not needs_gh:
+    if not needs_gh_sibling_lookup(prior_paths, pr_json, pr_cli):
         return snapshots, None
     assert ticket is not None
     return _merge_gh_siblings(snapshots, ticket, current_number)

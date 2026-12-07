@@ -806,6 +806,15 @@ class TicketHistoryTests(unittest.TestCase):
             with self.assertRaises(rp.GhError):
                 rp._run_gh_json(["gh", "version"])
 
+    def test_needs_gh_sibling_lookup_branches(self) -> None:
+        prior = Path("/prior.json")
+        cur = Path("/cur.json")
+        self.assertTrue(rp.needs_gh_sibling_lookup([], None, "9"))
+        self.assertTrue(rp.needs_gh_sibling_lookup([], None, None))
+        self.assertFalse(rp.needs_gh_sibling_lookup([prior], cur, None))
+        self.assertFalse(rp.needs_gh_sibling_lookup([], cur, None))
+        self.assertTrue(rp.needs_gh_sibling_lookup([prior], cur, "9"))
+
     def test_load_prior_json_plus_prior_paths_skips_gh(self) -> None:
         from unittest import mock
 
