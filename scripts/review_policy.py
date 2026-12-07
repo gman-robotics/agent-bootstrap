@@ -246,7 +246,9 @@ def load_prior_pr_snapshots(
     if prior_paths:
         return [json.loads(p.read_text()) for p in prior_paths]
     if should_load_prior_prs_via_gh(ticket, prior_paths, pr_json):
-        return _prior_prs_for_ticket(ticket or "", current_number)
+        if ticket is None:
+            return []
+        return _prior_prs_for_ticket(ticket, current_number)
     return []
 
 
