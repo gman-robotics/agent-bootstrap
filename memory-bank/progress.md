@@ -4,7 +4,7 @@
 
 **Task**: Branch `dex/gma-676-cap-per-ticket` — ticket-scoped round counts, superseding PR inheritance via `--prior-pr-json` / `gh search`, one extra round per ticket, `cap_exception_refused_replan` on a second exception.
 
-**Verification**: `python3 -m unittest discover -s tests` — Ran 402, OK (skipped=4); ub-gates skipped locally (no docker).
+**Verification**: `python3 -m unittest discover -s tests` — Ran 444, OK (CI `unittest-and-live-gate` at head `f6dec079`); ub-gates green at `f6dec079`.
 
 ## 2026-12-06 — T3 plan template header (PR #61)
 

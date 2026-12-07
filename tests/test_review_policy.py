@@ -305,6 +305,14 @@ class ParseTicketIdTests(unittest.TestCase):
     def test_linear_compact_colon_ticket_parses(self) -> None:
         self.assertEqual(rp.parse_ticket_from_body("Linear:GMA-808\n"), ("GMA-808", None))
 
+    def test_two_linear_lines_different_ids_ambiguous(self) -> None:
+        body = "Linear: GMA-1\nLinear: GMA-2\n"
+        self.assertEqual(rp.parse_ticket_from_body(body), (None, "ticket_ambiguous"))
+
+    def test_one_linear_line_two_ids_ambiguous(self) -> None:
+        body = "Linear: GMA-1 and GMA-2\n"
+        self.assertEqual(rp.parse_ticket_from_body(body), (None, "ticket_ambiguous"))
+
     def test_linear_header_value_split_preserves_suffix(self) -> None:
         self.assertEqual(rp._linear_header_value("Linear: part:sub"), "part:sub")
         self.assertEqual(rp._linear_header_value("Linear: N/A"), "N/A")
@@ -364,10 +372,44 @@ class RoundStatusPastCapTests(unittest.TestCase):
         )
 
 
+class ExceptionStickyAcrossTierTests(unittest.TestCase):
+    def _three_sha_extra_cap_history(self) -> list[rp.Verdict]:
+        return [
+            _v("1111111", 1, cap=2),
+            _v("2222222", 2, cap=2),
+            _v("3333333", 3, cap=2),
+        ]
+
+    def test_extra_verdict_sticks_when_tier_raises_cap(self) -> None:
+        history = self._three_sha_extra_cap_history()
+        self.assertEqual(
+            rp.next_round(POLICY, history, "4444444", "T3"),
+            ("cap_exception_refused_replan", 4),
+        )
+
+    def test_fourth_sha_after_exception_not_cap_plus_one(self) -> None:
+        history = self._three_sha_extra_cap_history()
+        status, _round = rp.next_round(POLICY, history, "5555555", "T3")
+        self.assertEqual(status, "cap_exception_refused_replan")
+        self.assertNotEqual(status, "cap_plus_one_needs_morgan")
+
+    def test_morgan_ok_cannot_lift_exception_refused(self) -> None:
+        history = self._three_sha_extra_cap_history()
+        status = rp.next_round(POLICY, history, "4444444", "T3")[0]
+        self.assertEqual(rp.apply_morgan_ok(status, True, POLICY), status)
+
+    def test_verdict_round_above_recorded_cap_sticks_on_new_sha(self) -> None:
+        history = [_v("aaaaaaa", 1, cap=4), _v("aaaaaaa", 5, cap=4)]
+        self.assertEqual(
+            rp.next_round(POLICY, history, "bbbbbbb", "T3"),
+            ("cap_exception_refused_replan", 2),
+        )
+
+
 class NextRoundBoundaryTests(unittest.TestCase):
     def test_exception_used_via_verdict_round_not_sha_count(self) -> None:
         history = [_v("1111111", 1), _v("2222222", 2), _v("3333333", 3)]
-        self.assertTrue(rp.ticket_exception_used(history, 2))
+        self.assertTrue(rp.ticket_exception_used(history))
 
     def test_after_exception_every_later_round_refused(self) -> None:
         history = [
@@ -437,8 +479,10 @@ class TicketHistoryTests(unittest.TestCase):
             raise AssertionError(argv)
 
         with mock.patch.object(rp.subprocess, "run", side_effect=fake_run) as run:
-            prior = rp._prior_prs_for_ticket("GMA-676", 7, repo="gman-robotics/agent-bootstrap")
-        self.assertEqual(prior, [{"comments": [{"body": verdict}]}])
+            prior, err = rp._prior_prs_for_ticket(
+                "GMA-676", 7, repo="gman-robotics/agent-bootstrap",
+            )
+        self.assertEqual((prior, err), ([{"comments": [{"body": verdict}]}], None))
         search_argv = run.call_args_list[0][0][0]
         self.assertIn("--repo", search_argv)
         self.assertIn("gman-robotics/agent-bootstrap", search_argv)
@@ -541,7 +585,7 @@ class TicketHistoryTests(unittest.TestCase):
             prior.write_text(json.dumps(empty_prior))
             args = argparse.Namespace(
                 pr_json=cur, pr=None, ticket=None, tier="T1", label=[],
-                prior_pr_json=[prior], morgan_ok=False,
+                prior_pr_json=[prior], morgan_ok=False, policy=None,
             )
             self.assertEqual(rp._check_round(POLICY, args), 3)
 
@@ -578,7 +622,7 @@ class TicketHistoryTests(unittest.TestCase):
             }))
             args = argparse.Namespace(
                 pr_json=cur, pr=None, ticket=None, tier="T1", label=[],
-                prior_pr_json=[], morgan_ok=False,
+                prior_pr_json=[], morgan_ok=False, policy=None,
             )
             self.assertEqual(rp._check_round(POLICY, args), 3)
 
@@ -704,19 +748,52 @@ class TicketHistoryTests(unittest.TestCase):
         self.assertEqual((code, out), (0, "ok round=1 cap=2"))
         self.assertIn("malformed verdict", err)
 
-    def test_should_load_prior_prs_via_gh(self) -> None:
-        self.assertTrue(rp.should_load_prior_prs_via_gh("GMA-1", [], None))
-        self.assertFalse(rp.should_load_prior_prs_via_gh(None, [], None))
-        self.assertFalse(rp.should_load_prior_prs_via_gh("GMA-1", [Path("/x")], None))
-        self.assertFalse(rp.should_load_prior_prs_via_gh("GMA-1", [], Path("/y")))
-
-    def test_load_prior_snapshots_passes_ticket_id_to_gh(self) -> None:
+    def test_load_prior_snapshots_with_pr_cli_merges_json_and_gh(self) -> None:
         from unittest import mock
 
-        with mock.patch.object(rp, "_prior_prs_for_ticket", return_value=[]) as fetch:
-            out, err = rp.load_prior_pr_snapshots("GMA-676", 12, [], None)
-        fetch.assert_called_once_with("GMA-676", 12)
-        self.assertEqual((out, err), ([], None))
+        snap = {"comments": [{"body": "x"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "prior.json"
+            path.write_text(json.dumps(snap))
+            with mock.patch.object(
+                rp, "_prior_prs_for_ticket", return_value=([{"comments": []}], None),
+            ) as fetch:
+                out, err = rp.load_prior_pr_snapshots("GMA-676", 12, [path], None, "63")
+            fetch.assert_called_once_with("GMA-676", 12)
+        self.assertEqual(err, None)
+        self.assertEqual(len(out), 2)
+
+    def test_sibling_ambiguous_ticket_stops_check(self) -> None:
+        from unittest import mock
+
+        bad_body = "Linear: GMA-1\nLinear: GMA-2\n"
+        search_rows = [{"number": 8, "body": bad_body}]
+        with mock.patch.object(rp, "_search_pr_candidates", return_value=(search_rows, None)):
+            prior, err = rp._prior_prs_for_ticket("GMA-676", 7, repo="o/r")
+        self.assertEqual((prior, err), ([], "ticket_ambiguous"))
+
+    def test_search_at_limit_fails_closed(self) -> None:
+        from unittest import mock
+
+        rows = [{"number": i, "body": "Linear: GMA-1\n"} for i in range(100)]
+        with mock.patch.object(rp.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(rows))):
+            found, err = rp._search_pr_candidates("GMA-676", "o/r")
+        self.assertEqual(err, "gh_search_limit")
+        self.assertEqual(found, [])
+
+    def test_gh_process_error_emits_gh_error(self) -> None:
+        from unittest import mock
+
+        data = {
+            "headRefOid": "a",
+            "body": "Linear: https://linear.app/gman/issue/GMA-9\n",
+            "labels": [],
+            "comments": [],
+        }
+        with mock.patch.object(rp, "_pr_view", side_effect=rp.GhError("fail")):
+            code, out, err = _run("check-round", "--tier", "T1", "--pr", "9")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("gh_error round=0 cap=2"))
 
 
 class MorganOkTests(unittest.TestCase):
