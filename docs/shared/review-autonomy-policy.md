@@ -28,11 +28,18 @@ file. Change the JSON, not this page, when a rule changes.
   later tier with a higher base cap still returns
   `cap_exception_refused_replan` for every new SHA. A second extra-round
   request on the same ticket stops the same way (re-plan needed).
-  T3 round 5 additionally needs a chief-of-staff reason comment — tracked in
-  **GMA-706** (not enforced in this repo yet).
+  **T3 round 5** (the cap+1 round when cap is 4): Morgan's `--morgan-ok` is not
+  enough alone. The Linear issue must also carry a **CoS extra-round note**
+  comment. The comment's first non-empty line must start with
+  `CoS extra-round note` (see `t3_round5_cos_note` in the JSON), and the body
+  must include the phrase `Tom still wants this plan`. Without both Morgan OK
+  and that comment, `check-round` returns `t3_round5_needs_cos_note`. Comments
+  come from `--linear-comments-json` (tests/offline) or a live Linear GraphQL
+  fetch when `LINEAR_API_KEY` is set (never commit or log the key). If comments
+  cannot be loaded, the status is `linear_error`.
 - The verdict comment's first line is
-  `Verdict: APPROVE|REVISE @sha (round N/cap, model)` (decision is
-  case-insensitive; stored as uppercase).
+  `Verdict: APPROVE|REVISE @sha (round N/cap[, optional suffix], model)`
+  (decision is case-insensitive; stored as uppercase).
 
 ```bash
 python3 scripts/review_policy.py cap --tier T1 [--label small]
@@ -45,12 +52,14 @@ python3 scripts/review_policy.py lint-verdict "Verdict: ..."
 `cap_exception_refused_replan`, `cap_plus_one_needs_<approver>`,
 `cap_reached` (only when the ticket is past cap+1 without a recorded
 exception),
-`ticket_missing`, `ticket_ambiguous`, `ticket_invalid`,
-`ticket_siblings_required`, `gh_error`, or `gh_search_limit`. Anything but
-`ok` means stop and ask. Malformed `Verdict:` first lines are warned on
-stderr and ignored. After the approver OKs the extra round, rerun with
-`--morgan-ok`. Offline: pass repeatable `--prior-pr-json` sibling snapshots
-(required with `--pr-json` alone when a ticket is present).
+`ticket_missing`, `ticket_ambiguous`, `ticket_invalid`, `ticket_mismatch`,
+`ticket_siblings_required`, `gh_error`, `gh_search_limit`, `linear_error`, or
+`t3_round5_needs_cos_note`. Anything but `ok` means stop and ask. Malformed
+`Verdict:` first lines are warned on stderr and ignored. After the approver
+OKs the extra round, rerun with `--morgan-ok` (and the CoS note for T3 round
+5). Offline: pass repeatable `--prior-pr-json` sibling snapshots (required
+with `--pr-json` alone when a ticket is present) and `--linear-comments-json`
+when testing T3 round 5.
 
 Merges: `merge_approver` reads the JSON. A must-fix blocks every merge. An
 APPROVE merges by `merge-approved-pr` (or `merge-greenfield-poc-no-ci`). A

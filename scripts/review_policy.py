@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,8 +22,18 @@ POLICY_PATH = Path(__file__).resolve().parent.parent / "docs" / "shared" / "poli
 DECISIONS = ("APPROVE", "REVISE")
 VERDICT_RE = re.compile(
     r"^Verdict: (?P<decision>(?i:approve|revise)) @(?P<sha>[0-9a-f]{7,40}) "
-    r"\(round (?P<round>\d+)/(?P<cap>\d+), (?P<model>[^)]+)\)$"
+    r"\(round (?P<round>\d+)/(?P<cap>\d+)(?: [^,)]+)?, (?P<model>[^)]+)\)$"
 )
+LINEAR_API_URL = "https://api.linear.app/graphql"
+LINEAR_SEARCH_ISSUE_COMMENTS = """
+query($term: String!) {
+  searchIssues(term: $term, first: 1) {
+    nodes {
+      comments(first: 50) { nodes { body } }
+    }
+  }
+}
+"""
 VERDICT_PREFIX_RE = re.compile(r"^Verdict:\s", re.I)
 TICKET_IN_LINEAR_RE = re.compile(r"linear\.app/[^\s]+/issue/(GMA-\d+)", re.I)
 TICKET_TOKEN_RE = re.compile(r"\b(GMA-\d+)\b", re.I)
@@ -38,13 +51,20 @@ class GhError(Exception):
     """GitHub CLI invocation or JSON parse failed."""
 
 
+class LinearError(Exception):
+    """Linear API request failed."""
+
+
 CHECK_ROUND_HINTS = {
     "ticket_missing": "add a Linear: https://linear.app/... issue URL line to the PR body",
     "ticket_ambiguous": "use one ticket id in the PR body or pass --ticket GMA-###",
     "ticket_invalid": "--ticket must match GMA-###",
+    "ticket_mismatch": "--ticket must match the PR Linear: issue id",
     "ticket_siblings_required": "pass --prior-pr-json for offline snapshots or use --pr for gh lookup",
-    "gh_search_limit": "too many PR search hits; narrow the ticket or pass --prior-pr-json",
+    "gh_search_limit": "PR search returned 100 hits (per state); pass --prior-pr-json or narrow query",
     "gh_error": "gh command failed; check GH_TOKEN and network",
+    "t3_round5_needs_cos_note": "add a Linear CoS comment per policy t3_round5_cos_note",
+    "linear_error": "Linear comments unavailable; set LINEAR_API_KEY or pass --linear-comments-json",
 }
 
 
@@ -192,12 +212,18 @@ def normalize_ticket_arg(explicit: str) -> str:
 
 
 def resolve_ticket_for_check(explicit: str | None, body: str) -> tuple[str | None, str | None]:
+    body_ticket, body_problem = parse_ticket_from_body(body)
     if explicit:
         try:
-            return normalize_ticket_arg(explicit), None
+            arg_ticket = normalize_ticket_arg(explicit)
         except ValueError:
             return None, "ticket_invalid"
-    return parse_ticket_from_body(body)
+        if body_ticket and body_problem is None and arg_ticket != body_ticket:
+            return None, "ticket_mismatch"
+        return arg_ticket, None
+    if body_problem:
+        return None, body_problem
+    return body_ticket, None
 
 
 def resolve_ticket_id(explicit: str | None, body: str) -> str | None:
@@ -300,6 +326,8 @@ def lint_verdict(policy: dict, text: str) -> list[str]:
 def _run_gh_json(argv: list[str]) -> object:
     try:
         proc = subprocess.run(argv, check=True, capture_output=True, text=True)
+    except FileNotFoundError as err:
+        raise GhError("gh binary not found") from err
     except subprocess.CalledProcessError as err:
         raise GhError(str(err)) from err
     try:
@@ -341,7 +369,10 @@ def _search_pr_candidates(ticket: str, repo: str) -> tuple[list[dict], str | Non
         if len(chunk) >= SEARCH_PAGE_LIMIT:
             return [], "gh_search_limit"
         for row in chunk:
-            by_number[int(row["number"])] = row
+            number = row.get("number")
+            if number is None or row.get("body") is None:
+                return [], "gh_error"
+            by_number[int(number)] = row
     return list(by_number.values()), None
 
 
@@ -449,6 +480,102 @@ def apply_morgan_ok(status: str, morgan_ok: bool, policy: dict) -> str:
     return status
 
 
+def cos_note_config(policy: dict) -> tuple[str, str]:
+    note = policy["review"]["t3_round5_cos_note"]
+    return note["header_first_line"], note["tom_confirmation"]
+
+
+def has_valid_cos_extra_round_note(bodies: list[str], policy: dict) -> bool:
+    header, phrase = cos_note_config(policy)
+    for body in bodies:
+        if not body.strip():
+            continue
+        first = body.strip().splitlines()[0].strip()
+        if not first.startswith(header):
+            continue
+        if phrase in body:
+            return True
+    return False
+
+
+def needs_t3_cos_note_check(tier: str, round_no: int, cap: int) -> bool:
+    return tier == "T3" and round_no == cap + 1
+
+
+def finalize_check_round_status(
+    policy: dict,
+    tier: str,
+    round_no: int,
+    cap: int,
+    status: str,
+    morgan_ok: bool,
+    cos_ok: bool,
+) -> str:
+    if needs_t3_cos_note_check(tier, round_no, cap):
+        if not cos_ok:
+            return "t3_round5_needs_cos_note"
+    return apply_morgan_ok(status, morgan_ok, policy)
+
+
+def linear_bodies_from_json(path: Path) -> list[str]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise LinearError("linear comments json must be an array")
+    bodies: list[str] = []
+    for item in raw:
+        if isinstance(item, str):
+            bodies.append(item)
+        elif isinstance(item, dict):
+            bodies.append(str(item.get("body", "")))
+    return bodies
+
+
+def _linear_graphql(query: str, variables: dict) -> dict:
+    api_key = os.environ.get("LINEAR_API_KEY")
+    if not api_key:
+        raise LinearError("LINEAR_API_KEY not set")
+    payload = json.dumps({"query": query, "variables": variables}).encode("utf-8")
+    request = urllib.request.Request(
+        LINEAR_API_URL,
+        data=payload,
+        headers={"Authorization": api_key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
+        raise LinearError(str(err)) from err
+    if body.get("errors"):
+        raise LinearError("graphql errors")
+    return body.get("data", {})
+
+
+def fetch_linear_comment_bodies(ticket: str) -> list[str]:
+    data = _linear_graphql(LINEAR_SEARCH_ISSUE_COMMENTS, {"term": ticket})
+    nodes = data.get("searchIssues", {}).get("nodes", [])
+    if not nodes:
+        return []
+    comment_nodes = nodes[0].get("comments", {}).get("nodes", [])
+    return [str(node.get("body", "")) for node in comment_nodes]
+
+
+def load_linear_comment_bodies(
+    ticket: str, json_path: Path | None,
+) -> tuple[list[str], str | None]:
+    if json_path is not None:
+        try:
+            return linear_bodies_from_json(json_path), None
+        except (OSError, json.JSONDecodeError, LinearError):
+            return [], "linear_error"
+    if os.environ.get("LINEAR_API_KEY"):
+        try:
+            return fetch_linear_comment_bodies(ticket), None
+        except LinearError:
+            return [], "linear_error"
+    return [], "linear_error"
+
+
 def emit_check_round(status: str, round_no: int, cap: int) -> None:
     hint = CHECK_ROUND_HINTS.get(status)
     line = f"{status} round={round_no} cap={cap}"
@@ -482,6 +609,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                      help="morgan already said yes to the cap+1 round; allow that one round")
     chk.add_argument("--prior-pr-json", action="append", type=Path, default=[],
                      help="other PR snapshots for the same ticket (repeatable)")
+    chk.add_argument("--linear-comments-json", type=Path, default=None,
+                     help="offline Linear issue comment bodies (JSON array)")
     src = chk.add_mutually_exclusive_group(required=True)
     src.add_argument("--pr", help="PR number or URL (reads gh pr view)")
     src.add_argument("--pr-json", type=Path, help="saved `gh pr view --json headRefOid,comments,labels,body`")
@@ -516,7 +645,17 @@ def _check_round(policy: dict, args: argparse.Namespace) -> int:
             print(warning, file=sys.stderr)
         history = ticket_verdict_history(data, prior_data)
         status, round_no = next_round(policy, history, data["headRefOid"], args.tier, labels)
-        status = apply_morgan_ok(status, args.morgan_ok, policy)
+        cos_ok = True
+        if needs_t3_cos_note_check(args.tier, round_no, cap):
+            assert ticket is not None
+            bodies, linear_err = load_linear_comment_bodies(ticket, args.linear_comments_json)
+            if linear_err:
+                emit_check_round(linear_err, round_no, cap)
+                return check_round_fail_exit()
+            cos_ok = has_valid_cos_extra_round_note(bodies, policy)
+        status = finalize_check_round_status(
+            policy, args.tier, round_no, cap, status, args.morgan_ok, cos_ok,
+        )
         emit_check_round(status, round_no, cap)
     except GhError:
         emit_check_round("gh_error", 0, cap)

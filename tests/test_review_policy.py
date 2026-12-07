@@ -106,6 +106,16 @@ class VerdictTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rp.format_verdict("LGTM", "abcdef1", 1, 2, MODEL)
 
+    def test_optional_suffix_inside_parens_before_model(self) -> None:
+        line = (
+            "Verdict: REVISE @abcdef1 (round 3/2 cap+1 final, grok-4.7 high)"
+        )
+        self.assertEqual(
+            rp.parse_verdict(line),
+            rp.Verdict("REVISE", "abcdef1", 3, 2, MODEL),
+        )
+        self.assertEqual(rp.lint_verdict(POLICY, line), [])
+
     def test_lint(self) -> None:
         self.assertEqual(rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 3/2, grok-4.7 high)"), [])
         self.assertEqual(rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 4/2, grok-4.7 high)"),
@@ -334,9 +344,9 @@ class ParseTicketIdTests(unittest.TestCase):
         self.assertEqual(rp.body_ticket_matches("Linear: GMA-6\n", "GMA-6"), True)
         self.assertFalse(rp.body_ticket_matches("Linear: GMA-67\n", "GMA-6"))
 
-    def test_resolve_ticket_explicit_wins(self) -> None:
+    def test_resolve_ticket_mismatch_when_explicit_differs_from_body(self) -> None:
         body = "Linear: https://linear.app/gman/issue/GMA-111\n"
-        self.assertEqual(rp.resolve_ticket_id("gma-222", body), "GMA-222")
+        self.assertEqual(rp.resolve_ticket_for_check("gma-222", body), (None, "ticket_mismatch"))
 
     def test_resolve_ticket_invalid_arg(self) -> None:
         self.assertEqual(rp.resolve_ticket_for_check("bad", "")[1], "ticket_invalid")
@@ -858,6 +868,130 @@ class TicketHistoryTests(unittest.TestCase):
             code, out, err = _run("check-round", "--tier", "T1", "--pr", "9")
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("gh_error round=0 cap=2"))
+
+    def test_search_null_body_is_gh_error(self) -> None:
+        from unittest import mock
+
+        rows = [{"number": 1, "body": None}]
+        with mock.patch.object(rp.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(rows))):
+            found, err = rp._search_pr_candidates("GMA-1", "o/r")
+        self.assertEqual((found, err), ([], "gh_error"))
+
+    def test_search_missing_number_is_gh_error(self) -> None:
+        from unittest import mock
+
+        rows = [{"body": "Linear: GMA-1\n"}]
+        with mock.patch.object(rp.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(rows))):
+            found, err = rp._search_pr_candidates("GMA-1", "o/r")
+        self.assertEqual((found, err), ([], "gh_error"))
+
+    def test_gh_missing_binary_raises_gh_error(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(rp.subprocess, "run", side_effect=FileNotFoundError()):
+            with self.assertRaises(rp.GhError):
+                rp._run_gh_json(["gh", "version"])
+
+
+class Gma706CosNoteTests(unittest.TestCase):
+    COS_OK = "CoS extra-round note\nTom still wants this plan\n"
+    COS_NO_TOM = "CoS extra-round note\nPlease pause.\n"
+
+    def _t3_pr_after_four_rounds(self, head: str) -> dict:
+        comments = [
+            {"body": f"Verdict: REVISE @{'a' * 7}{i} (round {i}/4, grok-4.7 high)"}
+            for i in range(1, 5)
+        ]
+        return {
+            "headRefOid": head,
+            "body": "Linear: https://linear.app/gman/issue/GMA-706\n",
+            "labels": [],
+            "comments": comments,
+        }
+
+    def _check_t3(
+        self,
+        data: dict,
+        *,
+        linear_comments: list[str] | None = None,
+        morgan_ok: bool = False,
+    ) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            pr_path = Path(tmp) / "pr.json"
+            prior = Path(tmp) / "prior.json"
+            prior.write_text(json.dumps({"comments": []}))
+            pr_path.write_text(json.dumps(data))
+            argv = [
+                "check-round",
+                "--tier",
+                "T3",
+                "--pr-json",
+                str(pr_path),
+                "--prior-pr-json",
+                str(prior),
+            ]
+            if linear_comments is not None:
+                linear_path = Path(tmp) / "linear.json"
+                linear_path.write_text(json.dumps(linear_comments))
+                argv.extend(["--linear-comments-json", str(linear_path)])
+            if morgan_ok:
+                argv.append("--morgan-ok")
+            return _run(*argv)[:2]
+
+    def test_t3_round5_without_cos_note_refused(self) -> None:
+        code, out = self._check_t3(self._t3_pr_after_four_rounds("bbbbbbb"), linear_comments=[])
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("t3_round5_needs_cos_note round=5 cap=4"))
+
+    def test_t3_round5_cos_without_tom_phrase_refused(self) -> None:
+        code, out = self._check_t3(
+            self._t3_pr_after_four_rounds("bbbbbbb"),
+            linear_comments=[self.COS_NO_TOM],
+        )
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("t3_round5_needs_cos_note round=5 cap=4"))
+
+    def test_t3_round5_with_cos_and_morgan_ok(self) -> None:
+        code, out = self._check_t3(
+            self._t3_pr_after_four_rounds("bbbbbbb"),
+            linear_comments=[self.COS_OK],
+            morgan_ok=True,
+        )
+        self.assertEqual((code, out), (0, "ok round=5 cap=4"))
+
+    def test_t3_round5_morgan_ok_alone_still_needs_cos(self) -> None:
+        code, out = self._check_t3(
+            self._t3_pr_after_four_rounds("bbbbbbb"),
+            linear_comments=[],
+            morgan_ok=True,
+        )
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("t3_round5_needs_cos_note round=5 cap=4"))
+
+    def test_t3_round6_refused_after_exception(self) -> None:
+        data = self._t3_pr_after_four_rounds("bbbbbbb")
+        data["comments"].append(
+            {"body": "Verdict: REVISE @ddddddd (round 5/4, grok-4.7 high)"},
+        )
+        code, out = self._check_t3(
+            data,
+            linear_comments=[self.COS_OK],
+            morgan_ok=True,
+        )
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("cap_exception_refused_replan round=6 cap=4"))
+
+    def test_linear_fetch_failure_emits_linear_error(self) -> None:
+        from unittest import mock
+
+        with mock.patch.dict("os.environ", {}, clear=True):
+            code, out = self._check_t3(self._t3_pr_after_four_rounds("bbbbbbb"))
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("linear_error round=5 cap=4"))
+
+    def test_has_valid_cos_note_unit(self) -> None:
+        self.assertTrue(rp.has_valid_cos_extra_round_note([self.COS_OK], POLICY))
+        self.assertFalse(rp.has_valid_cos_extra_round_note([self.COS_NO_TOM], POLICY))
 
 
 class MorganOkTests(unittest.TestCase):
