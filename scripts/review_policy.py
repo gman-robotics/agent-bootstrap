@@ -84,18 +84,34 @@ def ticket_exception_used(history: list[Verdict], cap: int) -> bool:
     return len(unique_reviewed_shas(history)) > cap
 
 
-def parse_ticket_id(body: str) -> str | None:
-    for line in body.splitlines():
-        if not line.strip().lower().startswith("linear:"):
-            continue
-        match = TICKET_IN_LINEAR_RE.search(line) or TICKET_TOKEN_RE.search(line)
-        if match:
-            return match.group(1).upper()
+def _ticket_from_linear_line(line: str) -> str | None:
+    if not line.strip().lower().startswith("linear:"):
+        return None
+    match = TICKET_IN_LINEAR_RE.search(line) or TICKET_TOKEN_RE.search(line)
+    return match.group(1).upper() if match else None
+
+
+def _ticket_from_body_fallback(body: str) -> str | None:
     match = TICKET_IN_LINEAR_RE.search(body)
     if match:
         return match.group(1).upper()
     tokens = TICKET_TOKEN_RE.findall(body)
     return tokens[0].upper() if tokens else None
+
+
+def parse_ticket_id(body: str) -> str | None:
+    for line in body.splitlines():
+        found = _ticket_from_linear_line(line)
+        if found is not None:
+            return found
+    return _ticket_from_body_fallback(body)
+
+
+def resolve_ticket_id(explicit: str | None, body: str) -> str | None:
+    if explicit:
+        return explicit.upper()
+    found = parse_ticket_id(body)
+    return found.upper() if found else None
 
 
 def verdicts_from_comments(comments: list[dict]) -> list[Verdict]:
@@ -109,6 +125,18 @@ def ticket_verdict_history(current_pr: dict, prior_prs: list[dict]) -> list[Verd
         comments.extend(pr.get("comments", []))
     comments.extend(current_pr.get("comments", []))
     return verdicts_from_comments(comments)
+
+
+def round_status_past_base_cap(
+    next_no: int, cap: int, used_extra: bool, cap_plus_one_approver: str,
+) -> str:
+    if next_no == cap + 1:
+        if used_extra:
+            return "cap_exception_refused_replan"
+        return f"cap_plus_one_needs_{cap_plus_one_approver}"
+    if used_extra and next_no == cap + 2:
+        return "cap_exception_refused_replan"
+    return "cap_reached"
 
 
 def next_round(policy: dict, history: list[Verdict], head_sha: str, tier: str,
@@ -126,13 +154,9 @@ def next_round(policy: dict, history: list[Verdict], head_sha: str, tier: str,
     used_extra = ticket_exception_used(history, cap)
     if next_no <= cap:
         return "ok", next_no
-    if next_no == cap + 1:
-        if used_extra:
-            return "cap_exception_refused_replan", next_no
-        return f"cap_plus_one_needs_{policy['review']['cap_plus_one_approver']}", next_no
-    if used_extra and next_no == cap + 2:
-        return "cap_exception_refused_replan", next_no
-    return "cap_reached", next_no
+    approver = policy["review"]["cap_plus_one_approver"]
+    status = round_status_past_base_cap(next_no, cap, used_extra, approver)
+    return status, next_no
 
 
 def approver_for(policy: dict, action: str) -> str:
@@ -170,31 +194,26 @@ def lint_verdict(policy: dict, text: str) -> list[str]:
     return errors
 
 
+def _run_gh_json(argv: list[str]) -> object:
+    out = subprocess.run(argv, check=True, capture_output=True, text=True)
+    return json.loads(out.stdout)
+
+
 def _pr_view(pr: str) -> dict:
     fields = "headRefOid,comments,labels,body,number"
-    out = subprocess.run(
-        ["gh", "pr", "view", pr, "--json", fields],
-        check=True, capture_output=True, text=True,
-    )
-    return json.loads(out.stdout)
+    result = _run_gh_json(["gh", "pr", "view", pr, "--json", fields])
+    assert isinstance(result, dict)
+    return result
 
 
 def _search_prs_for_ticket(ticket: str, repo: str) -> list[dict]:
     query = f"{ticket} in:body repo:{repo}"
-    out = subprocess.run(
-        ["gh", "search", "prs", "--json", "number,comments", "--", query],
-        check=True, capture_output=True, text=True,
-    )
-    return json.loads(out.stdout)
+    result = _run_gh_json(["gh", "search", "prs", "--json", "number,comments", "--", query])
+    assert isinstance(result, list)
+    return result
 
 
-def _prior_prs_for_ticket(ticket: str, current_number: int | None) -> list[dict]:
-    repo_out = subprocess.run(
-        ["gh", "repo", "view", "--json", "nameWithOwner"],
-        check=True, capture_output=True, text=True,
-    )
-    repo = json.loads(repo_out.stdout)["nameWithOwner"]
-    rows = _search_prs_for_ticket(ticket, repo)
+def _prior_comment_rows(rows: list[dict], current_number: int | None) -> list[dict]:
     prior: list[dict] = []
     for row in rows:
         number = row.get("number")
@@ -202,6 +221,45 @@ def _prior_prs_for_ticket(ticket: str, current_number: int | None) -> list[dict]
             continue
         prior.append({"comments": row.get("comments", [])})
     return prior
+
+
+def _prior_prs_for_ticket(ticket: str, current_number: int | None) -> list[dict]:
+    repo = _run_gh_json(["gh", "repo", "view", "--json", "nameWithOwner"])
+    assert isinstance(repo, dict)
+    name = repo["nameWithOwner"]
+    rows = _search_prs_for_ticket(ticket, name)
+    return _prior_comment_rows(rows, current_number)
+
+
+def should_load_prior_prs_via_gh(
+    ticket: str | None, prior_pr_json: list[Path], pr_json: Path | None,
+) -> bool:
+    return ticket is not None and not prior_pr_json and pr_json is None
+
+
+def load_prior_pr_snapshots(
+    ticket: str | None,
+    current_number: int | None,
+    prior_paths: list[Path],
+    pr_json: Path | None,
+) -> list[dict]:
+    if prior_paths:
+        return [json.loads(p.read_text()) for p in prior_paths]
+    if should_load_prior_prs_via_gh(ticket, prior_paths, pr_json):
+        return _prior_prs_for_ticket(ticket or "", current_number)
+    return []
+
+
+def cap_plus_one_status(policy: dict) -> str:
+    return f"cap_plus_one_needs_{policy['review']['cap_plus_one_approver']}"
+
+
+def apply_morgan_ok(status: str, morgan_ok: bool, policy: dict) -> str:
+    approver = policy["review"]["cap_plus_one_approver"]
+    plus_one = cap_plus_one_status(policy)
+    if morgan_ok and approver == "morgan" and status == plus_one:
+        return "ok"
+    return status
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -235,23 +293,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _cap_plus_one_status(policy: dict, tier: str, labels: list[str]) -> str:
-    return f"cap_plus_one_needs_{policy['review']['cap_plus_one_approver']}"
-
-
 def _check_round(policy: dict, args: argparse.Namespace) -> int:
     data = json.loads(args.pr_json.read_text()) if args.pr_json else _pr_view(args.pr)
     labels = list(args.label) + [lab.get("name", "") for lab in data.get("labels", [])]
-    ticket = (args.ticket or parse_ticket_id(data.get("body", "")) or "").upper() or None
-    prior_data = [json.loads(p.read_text()) for p in args.prior_pr_json]
-    if ticket and not args.prior_pr_json and not args.pr_json:
-        prior_data = _prior_prs_for_ticket(ticket, data.get("number"))
+    ticket = resolve_ticket_id(args.ticket, data.get("body", ""))
+    prior_data = load_prior_pr_snapshots(
+        ticket, data.get("number"), args.prior_pr_json, args.pr_json,
+    )
     history = ticket_verdict_history(data, prior_data)
     status, round_no = next_round(policy, history, data["headRefOid"], args.tier, labels)
-    approver = policy["review"]["cap_plus_one_approver"]
-    plus_one = _cap_plus_one_status(policy, args.tier, labels)
-    if args.morgan_ok and approver == "morgan" and status == plus_one:
-        status = "ok"
+    status = apply_morgan_ok(status, args.morgan_ok, policy)
     print(f"{status} round={round_no} cap={cap_for(policy, args.tier, labels)}")
     return 0 if status == "ok" else 3
 
