@@ -354,6 +354,26 @@ def _sibling_body_ok(body: str, ticket: str) -> tuple[bool, str | None]:
     return body_ticket_matches(body, ticket), None
 
 
+def _prior_snapshot_from_row(
+    row: dict, ticket: str, current_number: int | None,
+) -> tuple[dict | None, str | None]:
+    number = row.get("number")
+    if current_number is not None and number == current_number:
+        return None, None
+    ok, err = _sibling_body_ok(row.get("body", ""), ticket)
+    if err:
+        return None, err
+    if not ok:
+        return None, None
+    snap = _pr_view_by_number(int(number))
+    ok2, err2 = _sibling_body_ok(snap.get("body", ""), ticket)
+    if err2:
+        return None, err2
+    if not ok2:
+        return None, None
+    return {"comments": snap.get("comments", [])}, None
+
+
 def _prior_prs_for_ticket(
     ticket: str, current_number: int | None, repo: str | None = None,
 ) -> tuple[list[dict], str | None]:
@@ -363,21 +383,11 @@ def _prior_prs_for_ticket(
         return [], search_err
     prior: list[dict] = []
     for row in rows:
-        number = row.get("number")
-        if current_number is not None and number == current_number:
-            continue
-        ok, err = _sibling_body_ok(row.get("body", ""), ticket)
+        snap, err = _prior_snapshot_from_row(row, ticket, current_number)
         if err:
             return [], err
-        if not ok:
-            continue
-        snap = _pr_view_by_number(int(number))
-        ok2, err2 = _sibling_body_ok(snap.get("body", ""), ticket)
-        if err2:
-            return [], err2
-        if not ok2:
-            continue
-        prior.append({"comments": snap.get("comments", [])})
+        if snap is not None:
+            prior.append(snap)
     return prior, None
 
 
@@ -389,6 +399,20 @@ def prior_snapshot_load_error(
     return "ticket_siblings_required"
 
 
+def _snapshots_from_paths(prior_paths: list[Path]) -> list[dict]:
+    return [json.loads(p.read_text()) for p in prior_paths]
+
+
+def _merge_gh_siblings(
+    snapshots: list[dict], ticket: str, current_number: int | None,
+) -> tuple[list[dict], str | None]:
+    gh_prior, gh_err = _prior_prs_for_ticket(ticket, current_number)
+    if gh_err:
+        return snapshots, gh_err
+    snapshots.extend(gh_prior)
+    return snapshots, None
+
+
 def load_prior_pr_snapshots(
     ticket: str | None,
     current_number: int | None,
@@ -398,22 +422,12 @@ def load_prior_pr_snapshots(
 ) -> tuple[list[dict], str | None]:
     if err := prior_snapshot_load_error(ticket, prior_paths, pr_json, pr_cli):
         return [], err
-    snapshots: list[dict] = []
-    if prior_paths:
-        snapshots.extend(json.loads(p.read_text()) for p in prior_paths)
-    if pr_cli is not None:
-        assert ticket is not None
-        gh_prior, gh_err = _prior_prs_for_ticket(ticket, current_number)
-        if gh_err:
-            return [], gh_err
-        snapshots.extend(gh_prior)
-    elif not prior_paths and pr_json is None:
-        assert ticket is not None
-        gh_prior, gh_err = _prior_prs_for_ticket(ticket, current_number)
-        if gh_err:
-            return [], gh_err
-        snapshots.extend(gh_prior)
-    return snapshots, None
+    snapshots = _snapshots_from_paths(prior_paths)
+    needs_gh = pr_cli is not None or (not prior_paths and pr_json is None)
+    if not needs_gh:
+        return snapshots, None
+    assert ticket is not None
+    return _merge_gh_siblings(snapshots, ticket, current_number)
 
 
 def cap_plus_one_status(policy: dict) -> str:

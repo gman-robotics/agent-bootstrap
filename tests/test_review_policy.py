@@ -772,6 +772,37 @@ class TicketHistoryTests(unittest.TestCase):
             prior, err = rp._prior_prs_for_ticket("GMA-676", 7, repo="o/r")
         self.assertEqual((prior, err), ([], "ticket_ambiguous"))
 
+    def test_ticket_from_non_linear_line_is_none(self) -> None:
+        self.assertIsNone(rp._ticket_from_linear_line("Tier: T1\n"))
+
+    def test_sibling_body_ok_missing_ticket_is_not_ambiguous(self) -> None:
+        self.assertEqual(rp._sibling_body_ok("Tier: T1\n", "GMA-1"), (False, None))
+
+    def test_prior_snapshot_load_error_gate(self) -> None:
+        self.assertIsNone(rp.prior_snapshot_load_error("GMA-1", [Path("/x")], Path("/y"), None))
+        self.assertIsNone(rp.prior_snapshot_load_error("GMA-1", [], Path("/y"), "7"))
+        self.assertEqual(
+            rp.prior_snapshot_load_error("GMA-1", [], Path("/y"), None),
+            "ticket_siblings_required",
+        )
+
+    def test_run_gh_json_raises_gh_error_on_failure(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(
+            rp.subprocess, "run", side_effect=rp.subprocess.CalledProcessError(1, "gh"),
+        ):
+            with self.assertRaises(rp.GhError):
+                rp._run_gh_json(["gh", "version"])
+
+    def test_prior_snapshot_from_row_skips_current_pr(self) -> None:
+        from unittest import mock
+
+        body = "Linear: https://linear.app/gman/issue/GMA-676\n"
+        row = {"number": 7, "body": body}
+        snap, err = rp._prior_snapshot_from_row(row, "GMA-676", 7)
+        self.assertEqual((snap, err), (None, None))
+
     def test_search_at_limit_fails_closed(self) -> None:
         from unittest import mock
 
