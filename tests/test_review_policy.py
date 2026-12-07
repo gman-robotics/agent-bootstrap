@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -313,6 +314,10 @@ class ParseTicketIdTests(unittest.TestCase):
         self.assertEqual(rp._fallback_ticket_from_tokens("GMA-1 GMA-2"), (None, "ticket_ambiguous"))
         self.assertEqual(rp._fallback_ticket_from_tokens("none"), (None, "ticket_missing"))
 
+    def test_check_round_fail_exit_is_three(self) -> None:
+        self.assertEqual(rp.check_round_fail_exit(), 3)
+        self.assertEqual(rp.CHECK_ROUND_FAIL_EXIT, 3)
+
     def test_linear_na_is_missing(self) -> None:
         self.assertEqual(rp.parse_ticket_from_body("Linear: N/A\n"), (None, "ticket_missing"))
 
@@ -539,6 +544,28 @@ class TicketHistoryTests(unittest.TestCase):
                 prior_pr_json=[prior], morgan_ok=False,
             )
             self.assertEqual(rp._check_round(POLICY, args), 3)
+
+    def test_cli_check_round_exit_code_three_on_missing_ticket(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cur = Path(tmp) / "cur.json"
+            prior = Path(tmp) / "prior.json"
+            cur.write_text(json.dumps({
+                "headRefOid": "a", "body": "no ticket\n", "labels": [], "comments": [],
+            }))
+            prior.write_text(json.dumps({"comments": []}))
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "scripts" / "review_policy.py"),
+                    "check-round", "--tier", "T1",
+                    "--pr-json", str(cur), "--prior-pr-json", str(prior),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(proc.returncode, 3)
 
     def test_check_round_returns_int_three_on_siblings_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

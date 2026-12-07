@@ -28,6 +28,9 @@ TICKET_ARG_RE = re.compile(r"^GMA-\d+$", re.I)
 LEGACY_CAP_PLUS_ONE_ACTION = "review-cap-plus-one-small"
 CAP_PLUS_ONE_ACTION = "review-cap-plus-one"
 
+CHECK_ROUND_FAIL_EXIT = 3
+
+
 CHECK_ROUND_HINTS = {
     "ticket_missing": "add a Linear: https://linear.app/... issue URL line to the PR body",
     "ticket_ambiguous": "use one ticket id in the PR body or pass --ticket GMA-###",
@@ -123,11 +126,15 @@ def _linear_header_value(line: str) -> str:
 
 def _fallback_ticket_from_tokens(body: str) -> tuple[str | None, str | None]:
     tokens = unique_ticket_tokens(body)
-    if len(tokens) == 1:
-        return tokens[0], None
     if len(tokens) > 1:
         return None, "ticket_ambiguous"
+    if len(tokens) == 1:
+        return tokens[0], None
     return None, "ticket_missing"
+
+
+def check_round_fail_exit() -> int:
+    return CHECK_ROUND_FAIL_EXIT
 
 
 def parse_ticket_from_body(body: str) -> tuple[str | None, str | None]:
@@ -413,20 +420,22 @@ def _check_round(policy: dict, args: argparse.Namespace) -> int:
     ticket, ticket_err = resolve_ticket_for_check(args.ticket, data.get("body", ""))
     if ticket_err:
         emit_check_round(ticket_err, 0, cap)
-        return 3
+        return check_round_fail_exit()
     prior_data, load_err = load_prior_pr_snapshots(
         ticket, data.get("number"), args.prior_pr_json, args.pr_json,
     )
     if load_err:
         emit_check_round(load_err, 0, cap)
-        return 3
+        return check_round_fail_exit()
     for warning in verdict_warnings_from_comments(_all_comment_sources(data, prior_data)):
         print(warning, file=sys.stderr)
     history = ticket_verdict_history(data, prior_data)
     status, round_no = next_round(policy, history, data["headRefOid"], args.tier, labels)
     status = apply_morgan_ok(status, args.morgan_ok, policy)
     emit_check_round(status, round_no, cap)
-    return 0 if status == "ok" else 3
+    if status == "ok":
+        return 0
+    return check_round_fail_exit()
 
 
 def main(argv: list[str] | None = None) -> int:
