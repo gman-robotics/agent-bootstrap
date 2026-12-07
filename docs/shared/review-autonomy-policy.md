@@ -13,13 +13,18 @@ file. Change the JSON, not this page, when a rule changes.
   small tier or carries a small label; a small PR uses the small cap.
 - **Rounds are counted per Linear ticket** (`GMA-123` from the PR `Linear:`
   line), not per PR. A superseding PR for the same ticket inherits prior
-  verdicts from other PRs on that ticket (`check-round` with `--pr` searches
-  them via `gh search prs`).
+  verdicts from other PRs on that ticket (`check-round --pr` searches with
+  `gh search prs` in the repo, then loads each candidate with `gh pr view`).
+- `check-round` requires a ticket: parse the `Linear:` line first; only when
+  there is no `Linear:` line may a single `GMA-###` token in the body be used.
 - No new round on an unchanged head SHA.
-- **One extra round per ticket** (not per PR): when the ticket has used its
-  base cap, the next round needs the approver in
-  `review.cap_plus_one_approver`. A second extra-round request on the same
-  ticket stops with `cap_exception_refused_replan` (re-plan decision needed).
+- **One extra round per ticket** (any tier): at base cap, Morgan may approve
+  one cap+1 round per ticket (`review-cap-plus-one` in the JSON). A second
+  extra-round request on the same ticket stops with
+  `cap_exception_refused_replan`. After that exception is used, every further
+  round on the ticket is `cap_exception_refused_replan` (re-plan needed).
+  T3 round 5 additionally needs a chief-of-staff reason comment — tracked in
+  **GMA-706** (not enforced in this repo yet).
 - The verdict comment's first line is
   `Verdict: APPROVE|REVISE @sha (round N/cap, model)`.
 
@@ -30,12 +35,14 @@ python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1
 python3 scripts/review_policy.py lint-verdict "Verdict: ..."
 ```
 
-`check-round` reads the PR head and verdict comments with `gh pr view`
-and prints `ok`, `unchanged_sha`, `cap_reached`, `cap_exception_refused_replan`,
-or `cap_plus_one_needs_<approver>`. Anything but `ok` means stop and ask.
-Several verdicts on one SHA count as one round. After the approver OKs the
-extra round, rerun with `--morgan-ok`. For tests or offline use, pass
-`--prior-pr-json` (repeatable) for sibling PR snapshots on the same ticket.
+`check-round` prints `ok`, `unchanged_sha`, `cap_reached`,
+`cap_exception_refused_replan`, `cap_plus_one_needs_<approver>`,
+`ticket_missing`, `ticket_ambiguous`, `ticket_invalid`, or
+`ticket_siblings_required`. Anything but `ok` means stop and ask. Malformed
+`Verdict:` first lines are warned on stderr and ignored. After the approver
+OKs the extra round, rerun with `--morgan-ok`. Offline: pass repeatable
+`--prior-pr-json` sibling snapshots (required with `--pr-json` when a ticket
+is present).
 
 Merges: `merge_approver` reads the JSON. A must-fix blocks every merge. An
 APPROVE merges by `merge-approved-pr` (or `merge-greenfield-poc-no-ci`). A
@@ -52,10 +59,11 @@ Each action name in the JSON maps to one approver:
 | `morgan` | Tier 2. The coordinator (chief-of-staff agent) approves first. |
 | `tom` | The owner keeps it. Only the owner's own words approve it. |
 
-An action that is not in the JSON goes to the owner.
+An action that is not in the JSON goes to the owner. The legacy action name
+`review-cap-plus-one-small` is accepted as an alias for `review-cap-plus-one`.
 
 ```bash
-python3 scripts/review_policy.py approver system-install-pinned
+python3 scripts/review_policy.py approver review-cap-plus-one
 ```
 
 ## CI
