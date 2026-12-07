@@ -25,11 +25,13 @@ VERDICT_RE = re.compile(
     r"\(round (?P<round>\d+)/(?P<cap>\d+)(?: [^,)]+)?, (?P<model>[^)]+)\)$"
 )
 LINEAR_API_URL = "https://api.linear.app/graphql"
-LINEAR_SEARCH_ISSUE_COMMENTS = """
-query($term: String!) {
-  searchIssues(term: $term, first: 1) {
-    nodes {
-      comments(first: 50) { nodes { body } }
+LINEAR_ISSUE_COMMENTS_PAGE = """
+query($id: String!, $after: String) {
+  issue(id: $id) {
+    identifier
+    comments(first: 50, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { body }
     }
   }
 }
@@ -224,6 +226,11 @@ def resolve_ticket_for_check(explicit: str | None, body: str) -> tuple[str | Non
             arg_ticket = normalize_ticket_arg(explicit)
         except ValueError:
             return None, "ticket_invalid"
+        if body_problem == "ticket_ambiguous":
+            tokens = unique_ticket_tokens(body)
+            if arg_ticket in tokens:
+                return None, "ticket_ambiguous"
+            return None, "ticket_mismatch"
         if explicit_body_ticket_conflict(arg_ticket, body_ticket, body_problem):
             return None, "ticket_mismatch"
         return arg_ticket, None
@@ -491,13 +498,20 @@ def cos_note_config(policy: dict) -> tuple[str, str]:
     return note["header_first_line"], note["tom_confirmation"]
 
 
+def cos_note_header_matches(first_line: str, header: str) -> bool:
+    """First line must be the policy header token, not a longer word with the same prefix."""
+    token = first_line.strip()
+    boundary = rf"(?:$|:| -|\s+[^A-Za-z])"
+    return bool(re.match(rf"^{re.escape(header)}{boundary}", token))
+
+
 def has_valid_cos_extra_round_note(bodies: list[str], policy: dict) -> bool:
     header, phrase = cos_note_config(policy)
     for body in bodies:
         if not body.strip():
             continue
         first = body.strip().splitlines()[0].strip()
-        if not first.startswith(header):
+        if not cos_note_header_matches(first, header):
             continue
         if phrase in body:
             return True
@@ -517,6 +531,8 @@ def finalize_check_round_status(
     morgan_ok: bool,
     cos_ok: bool,
 ) -> str:
+    if status in ("unchanged_sha", "cap_exception_refused_replan"):
+        return status
     if needs_t3_cos_note_check(tier, round_no, cap):
         if not cos_ok:
             return "t3_round5_needs_cos_note"
@@ -533,6 +549,8 @@ def linear_bodies_from_json(path: Path) -> list[str]:
             bodies.append(item)
         elif isinstance(item, dict):
             bodies.append(str(item.get("body", "")))
+        else:
+            raise LinearError("linear comments json items must be strings or objects")
     return bodies
 
 
@@ -554,16 +572,57 @@ def _linear_graphql(query: str, variables: dict) -> dict:
         raise LinearError(str(err)) from err
     if body.get("errors"):
         raise LinearError("graphql errors")
-    return body.get("data", {})
+    data = body.get("data")
+    if data is None:
+        raise LinearError("graphql data is null")
+    if not isinstance(data, dict):
+        raise LinearError("graphql data is not an object")
+    return data
+
+
+def _linear_body_from_comment_node(node: object) -> str:
+    if isinstance(node, str):
+        return node
+    if isinstance(node, dict):
+        return str(node.get("body", ""))
+    raise LinearError("issue comment node invalid")
+
+
+def _linear_bodies_from_comment_nodes(nodes: object) -> list[str]:
+    if not isinstance(nodes, list):
+        raise LinearError("issue comments nodes invalid")
+    return [_linear_body_from_comment_node(node) for node in nodes]
+
+
+def _linear_issue_matches_ticket(issue: object, ticket: str) -> dict:
+    if issue is None:
+        raise LinearError("issue not found")
+    if not isinstance(issue, dict):
+        raise LinearError("issue payload invalid")
+    identifier = str(issue.get("identifier", "")).upper()
+    if identifier != ticket.upper():
+        raise LinearError(f"issue identifier {identifier!r} != {ticket!r}")
+    return issue
 
 
 def fetch_linear_comment_bodies(ticket: str) -> list[str]:
-    data = _linear_graphql(LINEAR_SEARCH_ISSUE_COMMENTS, {"term": ticket})
-    nodes = data.get("searchIssues", {}).get("nodes", [])
-    if not nodes:
-        return []
-    comment_nodes = nodes[0].get("comments", {}).get("nodes", [])
-    return [str(node.get("body", "")) for node in comment_nodes]
+    ticket_id = ticket.strip().upper()
+    bodies: list[str] = []
+    cursor: str | None = None
+    while True:
+        data = _linear_graphql(LINEAR_ISSUE_COMMENTS_PAGE, {"id": ticket_id, "after": cursor})
+        issue = _linear_issue_matches_ticket(data.get("issue"), ticket_id)
+        comments = issue.get("comments")
+        if comments is None:
+            raise LinearError("issue comments missing")
+        bodies.extend(_linear_bodies_from_comment_nodes(comments.get("nodes")))
+        page_info = comments.get("pageInfo") or {}
+        if not page_info.get("hasNextPage"):
+            break
+        cursor = page_info.get("endCursor")
+        if not cursor:
+            raise LinearError("issue comments pageInfo invalid")
+    return bodies
 
 
 def load_linear_comment_bodies(
