@@ -775,8 +775,19 @@ class TicketHistoryTests(unittest.TestCase):
     def test_ticket_from_non_linear_line_is_none(self) -> None:
         self.assertIsNone(rp._ticket_from_linear_line("Tier: T1\n"))
 
+    def test_ticket_from_linear_url_and_plain_token(self) -> None:
+        url_line = "Linear: https://linear.app/gman/issue/GMA-99/x\n"
+        token_line = "Linear: GMA-88\n"
+        self.assertEqual(rp._ticket_from_linear_line(url_line), "GMA-99")
+        self.assertEqual(rp._ticket_from_linear_line(token_line), "GMA-88")
+
     def test_sibling_body_ok_missing_ticket_is_not_ambiguous(self) -> None:
         self.assertEqual(rp._sibling_body_ok("Tier: T1\n", "GMA-1"), (False, None))
+        self.assertEqual(rp._sibling_body_ok("Linear: N/A\n", "GMA-1"), (False, None))
+        self.assertEqual(
+            rp._sibling_body_ok("Linear: GMA-1 GMA-2\n", "GMA-1"),
+            (False, "ticket_ambiguous"),
+        )
 
     def test_prior_snapshot_load_error_gate(self) -> None:
         self.assertIsNone(rp.prior_snapshot_load_error("GMA-1", [Path("/x")], Path("/y"), None))
@@ -794,6 +805,19 @@ class TicketHistoryTests(unittest.TestCase):
         ):
             with self.assertRaises(rp.GhError):
                 rp._run_gh_json(["gh", "version"])
+
+    def test_load_prior_json_plus_prior_paths_skips_gh(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prior = Path(tmp) / "prior.json"
+            prior.write_text(json.dumps({"comments": []}))
+            with mock.patch.object(rp, "_prior_prs_for_ticket") as fetch:
+                out, err = rp.load_prior_pr_snapshots(
+                    "GMA-1", 1, [prior], Path(tmp) / "cur.json", None,
+                )
+            fetch.assert_not_called()
+        self.assertEqual((out, err), ([{"comments": []}], None))
 
     def test_prior_snapshot_from_row_skips_current_pr(self) -> None:
         from unittest import mock
