@@ -417,6 +417,14 @@ class TicketHistoryTests(unittest.TestCase):
         self.assertFalse(rp.should_load_prior_prs_via_gh("GMA-1", [Path("/x")], None))
         self.assertFalse(rp.should_load_prior_prs_via_gh("GMA-1", [], Path("/y")))
 
+    def test_load_prior_snapshots_passes_ticket_id_to_gh(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(rp, "_prior_prs_for_ticket", return_value=[]) as fetch:
+            out = rp.load_prior_pr_snapshots("GMA-676", 12, [], None)
+        fetch.assert_called_once_with("GMA-676", 12)
+        self.assertEqual(out, [])
+
 
 class MorganOkTests(unittest.TestCase):
     def _check(self, data: dict, *extra: str, policy: dict | None = None) -> tuple[int, str]:
