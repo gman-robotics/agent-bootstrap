@@ -18,7 +18,7 @@ from pathlib import Path
 POLICY_PATH = Path(__file__).resolve().parent.parent / "docs" / "shared" / "policy" / "review-autonomy.json"
 DECISIONS = ("APPROVE", "REVISE")
 VERDICT_RE = re.compile(
-    r"^Verdict: (?P<decision>APPROVE|REVISE) @(?P<sha>[0-9a-f]{7,40}) "
+    r"^Verdict: (?P<decision>(?i:approve|revise)) @(?P<sha>[0-9a-f]{7,40}) "
     r"\(round (?P<round>\d+)/(?P<cap>\d+), (?P<model>[^)]+)\)$"
 )
 VERDICT_PREFIX_RE = re.compile(r"^Verdict:\s", re.I)
@@ -68,7 +68,13 @@ def parse_verdict(text: str) -> Verdict | None:
     match = VERDICT_RE.match(first.strip())
     if not match:
         return None
-    return Verdict(match["decision"], match["sha"], int(match["round"]), int(match["cap"]), match["model"])
+    return Verdict(
+        match["decision"].upper(),
+        match["sha"],
+        int(match["round"]),
+        int(match["cap"]),
+        match["model"],
+    )
 
 
 def format_verdict(decision: str, sha: str, round_no: int, cap: int, model: str) -> str:

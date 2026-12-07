@@ -22,6 +22,9 @@ from scripts.advisory_pr_body_format import check_body  # noqa: E402
 
 POLICY = rp.load_policy()
 MODEL = "grok-4.7 high"
+DEX_PR63_R1_VERDICT = (
+    "Verdict: revise @de56a06fddb0cf85f065a2bde42cff2fa06bdf8b (round 1/2, grok-4.7 high)"
+)
 
 
 def _v(sha: str, round_no: int, decision: str = "REVISE", cap: int = 2) -> rp.Verdict:
@@ -81,6 +84,14 @@ class VerdictTests(unittest.TestCase):
         line = rp.format_verdict("APPROVE", "cd704544", 1, 2, MODEL)
         self.assertEqual(line, "Verdict: APPROVE @cd704544 (round 1/2, grok-4.7 high)")
         self.assertEqual(rp.parse_verdict(line + "\n\nbody"), rp.Verdict("APPROVE", "cd704544", 1, 2, MODEL))
+
+    def test_dex_lowercase_decision_normalizes_to_upper(self) -> None:
+        parsed = rp.parse_verdict(DEX_PR63_R1_VERDICT)
+        self.assertEqual(
+            parsed,
+            rp.Verdict("REVISE", "de56a06fddb0cf85f065a2bde42cff2fa06bdf8b", 1, 2, MODEL),
+        )
+        self.assertEqual(rp.verdict_warnings_from_comments([{"body": DEX_PR63_R1_VERDICT}]), [])
 
     def test_bad_lines_do_not_parse(self) -> None:
         for bad in ("", "Verdict: APPROVE (round 1/2, grok-4.7 high)",
@@ -279,6 +290,18 @@ class ParseTicketIdTests(unittest.TestCase):
     def test_fallback_ambiguous_with_two_tokens(self) -> None:
         body = "Refs GMA-100 and GMA-200\n"
         self.assertEqual(rp.parse_ticket_from_body(body), (None, "ticket_ambiguous"))
+
+    def test_fallback_one_token_not_ambiguous(self) -> None:
+        self.assertEqual(rp.parse_ticket_from_body("Refs GMA-676\n"), ("GMA-676", None))
+
+    def test_fallback_zero_tokens_missing(self) -> None:
+        self.assertEqual(rp.parse_ticket_from_body("Tier: T1 only\n")[1], "ticket_missing")
+
+    def test_linear_header_without_ticket_token_is_missing(self) -> None:
+        self.assertEqual(rp.parse_ticket_from_body("Linear: TBD\n"), (None, "ticket_missing"))
+
+    def test_linear_compact_colon_ticket_parses(self) -> None:
+        self.assertEqual(rp.parse_ticket_from_body("Linear:GMA-808\n"), ("GMA-808", None))
 
     def test_linear_na_is_missing(self) -> None:
         self.assertEqual(rp.parse_ticket_from_body("Linear: N/A\n"), (None, "ticket_missing"))
@@ -492,6 +515,26 @@ class TicketHistoryTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("cap_exception_refused_replan", out)
 
+    def test_check_round_with_dex_pr63_r1_verdict_is_round_two(self) -> None:
+        prior = {"comments": []}
+        current = {
+            "headRefOid": "ffffffffffffffffffffffffffffffffffffffff",
+            "body": (
+                "Linear: https://linear.app/gman-personal-projects/issue/GMA-676/foo\n"
+            ),
+            "labels": [],
+            "comments": [{"body": DEX_PR63_R1_VERDICT}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p1, p2 = Path(tmp) / "prior.json", Path(tmp) / "cur.json"
+            p1.write_text(json.dumps(prior))
+            p2.write_text(json.dumps(current))
+            code, out, err = _run(
+                "check-round", "--tier", "T1", "--pr-json", str(p2),
+                "--prior-pr-json", str(p1),
+            )
+        self.assertEqual((code, out, err), (0, "ok round=2 cap=2", ""))
+
     def test_check_round_exit_codes_for_ticket_errors(self) -> None:
         linear = "Linear: https://linear.app/gman/issue/GMA-1\n"
         empty_prior = {"comments": []}
@@ -510,7 +553,8 @@ class TicketHistoryTests(unittest.TestCase):
                         "check-round", "--tier", "T1", "--pr-json", str(cur),
                         "--prior-pr-json", str(prior),
                     )
-                self.assertEqual(code, 3)
+                self.assertEqual(code, 3, "ticket error paths must exit 3, not 1")
+                self.assertNotEqual(code, 1)
                 self.assertTrue(out.startswith(status))
 
         current = {"headRefOid": "a", "body": linear, "labels": [], "comments": []}
@@ -518,7 +562,8 @@ class TicketHistoryTests(unittest.TestCase):
             cur = Path(tmp) / "cur.json"
             cur.write_text(json.dumps(current))
             code, out, _ = _run("check-round", "--tier", "T1", "--pr-json", str(cur))
-        self.assertEqual(code, 3)
+        self.assertEqual(code, 3, "ticket_siblings_required must exit 3")
+        self.assertNotEqual(code, 1)
         self.assertIn("ticket_siblings_required", out)
 
     def test_ticket_invalid_arg_exits_3(self) -> None:
@@ -527,7 +572,8 @@ class TicketHistoryTests(unittest.TestCase):
         data = {"headRefOid": "a", "body": "", "labels": [], "comments": []}
         with mock.patch.object(rp, "_pr_view", return_value=data):
             code, out, _ = _run("check-round", "--tier", "T1", "--pr", "1", "--ticket", "BAD")
-        self.assertEqual(code, 3)
+        self.assertEqual(code, 3, "ticket_invalid must exit 3")
+        self.assertNotEqual(code, 1)
         self.assertTrue(out.startswith("ticket_invalid"))
 
     def test_ok_check_round_exits_0(self) -> None:
