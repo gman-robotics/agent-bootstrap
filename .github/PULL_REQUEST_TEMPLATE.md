@@ -1,7 +1,7 @@
 Tier: T1
 <!-- T0 small/docs/check-only; T1 module fix/feature; T2 cross-cutting; T3 infra/migration. Full table: docs/shared/repo-standards-practice.md -->
 
-Models: composer-2.5 implementer
+Models: qwen4-max implementer (OpenRouter), grok-4.7 planner, grok-reviewer (grok-4.7 high) review
 <!-- Planner/reviewer/implementer models used on this PR -->
 
 Linear: https://linear.app/gman-personal-projects/issue/GMA-000
