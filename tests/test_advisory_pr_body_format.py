@@ -10,7 +10,7 @@ from scripts.advisory_pr_body_format import check_body
 class AdvisoryPrBodyFormatTests(unittest.TestCase):
     def test_valid_hub_body_has_no_warnings(self) -> None:
         body = """Tier: T0
-Models: composer-2.5
+Models: qwen4-max implementer (OpenRouter), grok-4.7 planner, grok-reviewer (grok-4.7 high) review
 Linear: https://linear.app/gman-personal-projects/issue/GMA-410
 Summary: test
 Gates: N/A (hub Markdown)
