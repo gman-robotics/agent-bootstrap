@@ -7,7 +7,9 @@ file. Change the JSON, not this page, when a rule changes.
 
 ## Review cap
 
-- Each review round is a fresh session at the policy model.
+- Each review round is a fresh session. Line 1 names that session's reviewer
+  model. With no `--reviewer-model` flag, `format-verdict` prints `review.model`
+  from the JSON.
 - The cap comes from the PR `Tier:` (T0–T3, see **Tier scale** in
   `docs/shared/repo-standards-practice.md`). A PR is "small" when it is a
   small tier or carries a small label; a small PR uses the small cap.
@@ -41,6 +43,8 @@ file. Change the JSON, not this page, when a rule changes.
 - The verdict comment's first line is
   `Verdict: APPROVE|REVISE @sha (round N/cap[, optional suffix], model)`
   (decision is case-insensitive; stored as uppercase).
+- The model is a named reviewer model. A banned placeholder is `n/a`, `none`,
+  `unknown`, or `direct`.
 - A verdict counts when the author login is listed in `review.verdict_authors`
   and the body has the three labels `Implementer-Model:`,
   `Implementer-Session:`, and `Review-Session:` at line start.
@@ -59,6 +63,11 @@ python3 scripts/review_policy.py cap --tier T1 [--label small]
 python3 scripts/review_policy.py check-round --tier T1 --pr 123   # exit 0 ok, 3 stop
 python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1
 python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1 \
+  --implementer-model <implementer model id> \
+  --implementer-session <implementer session id> \
+  --review-session <fresh review session id>
+python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1 \
+  --reviewer-model qwen4-max \
   --implementer-model <implementer model id> \
   --implementer-session <implementer session id> \
   --review-session <fresh review session id>

@@ -561,8 +561,8 @@ def lint_verdict(policy: dict, text: str) -> list[str]:
         errors.append(f"cap {verdict.cap} is not a policy cap {sorted(caps)}")
     if verdict.round < 1 or verdict.round > verdict.cap + 1:
         errors.append(f"round {verdict.round} is outside 1..{verdict.cap + 1}")
-    if verdict.model != policy["review"]["model"]:
-        errors.append(f"model {verdict.model!r} is not {policy['review']['model']!r}")
+    if not normalize_model(verdict.model):
+        errors.append(f"model {verdict.model!r} is not a named model")
     return errors
 
 
@@ -906,6 +906,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     fmt.add_argument("round", type=int)
     fmt.add_argument("--tier", required=True)
     fmt.add_argument("--label", action="append", default=[])
+    fmt.add_argument("--reviewer-model", default=None,
+                     help="reviewer model id for line 1; default is review.model from the policy")
     fmt.add_argument("--implementer-model", action="append", default=[],
                      help="implementer model id (repeatable); requires the other two flags")
     fmt.add_argument("--implementer-session", action="append", default=[],
@@ -926,6 +928,18 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     src.add_argument("--pr", help="PR number or URL (reads gh pr view)")
     src.add_argument("--pr-json", type=Path, help="saved `gh pr view --json headRefOid,comments,labels,body`")
     return parser.parse_args(argv)
+
+
+def reviewer_model_for_format(policy: dict, flag: str | None) -> str:
+    """Print text for line 1: the stripped flag wins; an omitted flag uses the policy model."""
+    if flag is None:
+        return policy["review"]["model"]
+    model = flag.strip()
+    if ")" in model:
+        raise ValueError("reviewer model must not contain ')'")
+    if not normalize_model(model):
+        raise ValueError(f"reviewer model {model!r} is not a named model")
+    return model
 
 
 def _all_comment_sources(data: dict, prior_data: list[dict]) -> list[dict]:
@@ -990,7 +1004,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "format-verdict":
             cap = cap_for(policy, args.tier, args.label)
             print(format_verdict(
-                args.decision, args.sha, args.round, cap, policy["review"]["model"],
+                args.decision, args.sha, args.round, cap,
+                reviewer_model_for_format(policy, args.reviewer_model),
                 implementer_models=args.implementer_model,
                 implementer_sessions=args.implementer_session,
                 review_session=args.review_session,

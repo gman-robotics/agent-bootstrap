@@ -180,8 +180,20 @@ class VerdictTests(unittest.TestCase):
                          ["round 4 is outside 1..3"])
         self.assertEqual(len(rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 0/2, grok-4.7 high)")), 1)
         self.assertEqual(len(rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 1/3, grok-4.7 high)")), 1)
-        self.assertEqual(len(rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 1/2, other)")), 1)
         self.assertEqual(len(rp.lint_verdict(POLICY, "nope")), 1)
+
+    def test_lint_accepts_other_model(self) -> None:
+        self.assertEqual(
+            rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 1/2, other)"), [])
+
+    def test_lint_rejects_banned_and_blank_models(self) -> None:
+        for token in ("n/a", "none", "unknown", "direct", "N/A", " ",
+                      "direct high", "n/a high", "openrouter/n/a"):
+            with self.subTest(token=token):
+                line = f"Verdict: REVISE @abcdef1 (round 1/2, {token})"
+                self.assertEqual(rp.lint_verdict(POLICY, line),
+                                 [f"model {token!r} is not a named model"])
+        self.assertEqual(rp.lint_verdict(POLICY, "Verdict: REVISE @abcdef1 (round 1/2, high)"), [])
 
 
 class NextRoundTests(unittest.TestCase):
@@ -332,6 +344,82 @@ class VerdictIndependenceCliTests(unittest.TestCase):
         )
         self.assertEqual((code, out, err), (0, expected, ""))
         self.assertEqual(_run("lint-verdict", out), (0, "", ""))
+
+    def test_format_reviewer_model_flag(self) -> None:
+        code, out, err = _run(
+            "format-verdict", "APPROVE", "6dd1f00", "1", "--tier", "T1",
+            "--reviewer-model", "qwen4-max",
+            "--implementer-model", "grok-4.7",
+            "--implementer-session", "impl-1",
+            "--review-session", "rev-1",
+        )
+        expected = (
+            "Verdict: APPROVE @6dd1f00 (round 1/2, qwen4-max)\n"
+            "Implementer-Model: grok-4.7\n"
+            "Implementer-Session: impl-1\n"
+            "Review-Session: rev-1"
+        )
+        self.assertEqual((code, out, err), (0, expected, ""))
+        self.assertEqual(_run("lint-verdict", out), (0, "", ""))
+
+    def test_format_reviewer_model_prints_prefix_and_effort_as_typed(self) -> None:
+        code, out, err = _run(
+            "format-verdict", "APPROVE", "6dd1f00", "1", "--tier", "T1",
+            "--reviewer-model", "openrouter/qwen4-max high",
+            "--implementer-model", "qwen4-max",
+            "--implementer-session", "impl-1",
+            "--review-session", "rev-1",
+        )
+        expected = (
+            "Verdict: APPROVE @6dd1f00 (round 1/2, openrouter/qwen4-max high)\n"
+            "Implementer-Model: qwen4-max\n"
+            "Implementer-Session: impl-1\n"
+            "Review-Session: rev-1"
+        )
+        self.assertEqual((code, out, err), (0, expected, ""))
+        code, _, err = _run("lint-verdict", out)
+        self.assertEqual(code, 1)
+        self.assertIn("same_model", err)
+
+    def test_format_reviewer_model_flag_is_stripped(self) -> None:
+        code, out, err = _run(
+            "format-verdict", "APPROVE", "6dd1f00", "1", "--tier", "T1",
+            "--reviewer-model", "  qwen4-max  ",
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "Verdict: APPROVE @6dd1f00 (round 1/2, qwen4-max)", ""),
+        )
+
+    def test_format_bad_reviewer_model_exits_2(self) -> None:
+        cases = (
+            ("n/a", "review_policy: reviewer model 'n/a' is not a named model"),
+            ("", "review_policy: reviewer model '' is not a named model"),
+            ("qwen)", "review_policy: reviewer model must not contain ')'"),
+        )
+        for value, expected_err in cases:
+            with self.subTest(value=value):
+                code, out, err = _run(
+                    "format-verdict", "APPROVE", "abcdef1", "1", "--tier", "T1",
+                    "--reviewer-model", value,
+                )
+                self.assertEqual((code, out, err), (2, "", expected_err))
+
+    def test_one_line_named_model_misses_fields_only(self) -> None:
+        code, _, err = _run(
+            "lint-verdict", "Verdict: APPROVE @abcdef1 (round 1/2, qwen4-max)")
+        self.assertEqual(code, 1)
+        self.assertIn("missing_independence_field: implementer-model", err)
+        self.assertNotIn("is not a named model", err)
+        self.assertNotIn("grok-4.7", err)
+
+    def test_one_line_banned_model_reports_both(self) -> None:
+        code, _, err = _run(
+            "lint-verdict", "Verdict: APPROVE @abcdef1 (round 1/2, n/a)")
+        self.assertEqual(code, 1)
+        self.assertIn("model 'n/a' is not a named model", err)
+        self.assertIn("missing_independence_field: implementer-model", err)
+        self.assertNotIn("reviewer-model", err)
 
     def test_format_partial_flags_exit_2(self) -> None:
         code, _, err = _run(
@@ -724,6 +812,27 @@ class TicketHistoryTests(unittest.TestCase):
                     rp.lint_independence(POLICY, first + "\n" + _indep_lines()),
                     ["missing_independence_field: reviewer-model"],
                 )
+                self.assertEqual(
+                    rp.lint_verdict(POLICY, first + "\n" + _indep_lines()),
+                    [f"model {token!r} is not a named model"],
+                )
+
+    def test_qwen_line_and_grok_implementer_counts(self) -> None:
+        body = ("Verdict: APPROVE @abcdef1 (round 1/2, qwen4-max)\n"
+                + _indep_lines("grok-4.7", "impl-1", "rev-1"))
+        verdicts, warnings = rp.select_ticket_verdicts([_comment(body)], POLICY)
+        self.assertEqual(verdicts, [rp.Verdict("APPROVE", "abcdef1", 1, 2, "qwen4-max")])
+        self.assertEqual(warnings, [])
+
+    def test_both_qwen_is_same_model(self) -> None:
+        body = ("Verdict: APPROVE @abcdef1 (round 1/2, qwen4-max)\n"
+                + _indep_lines("qwen4-max"))
+        self._assert_ignored(_comment(body), "same_model", "qwen4-max:")
+
+    def test_qwen_effort_and_case_are_same_model(self) -> None:
+        body = ("Verdict: APPROVE @abcdef1 (round 1/2, qwen4-max high)\n"
+                + _indep_lines("Qwen4-Max"))
+        self._assert_ignored(_comment(body), "same_model", "qwen4-max:")
 
     def test_qwen_max_suffix_is_not_stripped_inside_word(self) -> None:
         body = f"Verdict: REVISE @aaaaaaa (round 1/2, qwen4)\n" + _indep_lines("qwen4-max")
