@@ -41,11 +41,27 @@ file. Change the JSON, not this page, when a rule changes.
 - The verdict comment's first line is
   `Verdict: APPROVE|REVISE @sha (round N/cap[, optional suffix], model)`
   (decision is case-insensitive; stored as uppercase).
+- A verdict counts when the author login is listed in `review.verdict_authors`
+  and the body has the three labels `Implementer-Model:`,
+  `Implementer-Session:`, and `Review-Session:` at line start.
+- An independent review is a fresh local session on a different model than the
+  implementer. This check accepts only that review.
+- The review session differs from every implementer session. One review
+  session counts once per ticket.
+- A comment whose `createdAt` is before `review.independence_cutoff` needs only
+  the author check.
+- An ignored verdict is out of the round count. `check-round` prints one
+  stderr warning. The exit code stays the same. A verdict that is ignored is
+  not a stamp. It cannot approve a merge.
 
 ```bash
 python3 scripts/review_policy.py cap --tier T1 [--label small]
 python3 scripts/review_policy.py check-round --tier T1 --pr 123   # exit 0 ok, 3 stop
 python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1
+python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1 \
+  --implementer-model <implementer model id> \
+  --implementer-session <implementer session id> \
+  --review-session <fresh review session id>
 python3 scripts/review_policy.py lint-verdict "Verdict: ..."
 ```
 

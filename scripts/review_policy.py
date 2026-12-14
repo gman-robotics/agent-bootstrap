@@ -16,6 +16,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 POLICY_PATH = Path(__file__).resolve().parent.parent / "docs" / "shared" / "policy" / "review-autonomy.json"
@@ -42,6 +43,13 @@ TICKET_TOKEN_RE = re.compile(r"\b(GMA-\d+)\b", re.I)
 TICKET_ARG_RE = re.compile(r"^GMA-\d+$", re.I)
 LEGACY_CAP_PLUS_ONE_ACTION = "review-cap-plus-one-small"
 CAP_PLUS_ONE_ACTION = "review-cap-plus-one"
+
+INDEP_FIELD_RE = re.compile(
+    r"^(Implementer-Model|Implementer-Session|Review-Session):[^\S\r\n]*(.*)$", re.I | re.M,
+)
+BANNED_TOKENS = frozenset({"n/a", "none", "unknown", "direct"})
+TRAILING_PAREN_RE = re.compile(r"\s*\([^()]*\)$")
+TRAILING_EFFORT_RE = re.compile(r"\s+(low|medium|high|xhigh|max)$")
 
 CHECK_ROUND_FAIL_EXIT = 3
 
@@ -111,10 +119,26 @@ def parse_verdict(text: str) -> Verdict | None:
     )
 
 
-def format_verdict(decision: str, sha: str, round_no: int, cap: int, model: str) -> str:
+def format_verdict(decision: str, sha: str, round_no: int, cap: int, model: str, *,
+                   implementer_models: list[str] | None = None,
+                   implementer_sessions: list[str] | None = None,
+                   review_session: str | None = None) -> str:
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {DECISIONS}")
-    return f"Verdict: {decision} @{sha} (round {round_no}/{cap}, {model})"
+    line = f"Verdict: {decision} @{sha} (round {round_no}/{cap}, {model})"
+    groups = (implementer_models, implementer_sessions, review_session)
+    if not any(groups):
+        return line
+    if not all(groups):
+        raise ValueError(
+            "--implementer-model, --implementer-session and --review-session must be given together"
+        )
+    return (
+        f"{line}\n"
+        f"Implementer-Model: {', '.join(implementer_models)}\n"
+        f"Implementer-Session: {', '.join(implementer_sessions)}\n"
+        f"Review-Session: {review_session}"
+    )
 
 
 def same_sha(a: str, b: str) -> bool:
@@ -249,29 +273,235 @@ def body_ticket_matches(body: str, ticket: str) -> bool:
     return problem is None and found == ticket.upper()
 
 
-def verdict_warnings_from_comments(comments: list[dict]) -> list[str]:
+def _first_verdict_line(body: str) -> str:
+    return body.strip().splitlines()[0].strip() if body.strip() else ""
+
+
+def _parse_utc(raw: str) -> datetime | None:
+    """Aware UTC datetime, or None. A trailing Z is replaced for Python 3.9.
+    A naive value keeps tzinfo None; callers decide what that means."""
+    try:
+        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed
+    return parsed.astimezone(timezone.utc)
+
+
+def _independence_cutoff(policy: dict) -> datetime | None:
+    raw = policy["review"].get("independence_cutoff")
+    if raw is None:
+        return None
+    cutoff = _parse_utc(str(raw))
+    if cutoff is None:
+        raise ValueError(f"invalid review.independence_cutoff {raw!r}")
+    return cutoff
+
+
+def is_grandfathered(comment: dict, policy: dict) -> bool:
+    cutoff = _independence_cutoff(policy)
+    created = comment.get("createdAt")
+    if cutoff is None or not isinstance(created, str):
+        return False
+    moment = _parse_utc(created)
+    return moment is not None and moment.tzinfo is not None and moment < cutoff
+
+
+def _verdict_author_set(policy: dict) -> set[str]:
+    authors = policy["review"].get("verdict_authors")
+    if not isinstance(authors, list):
+        raise ValueError("review.verdict_authors must be a list of logins")
+    logins: set[str] = set()
+    for entry in authors:
+        if not isinstance(entry, str) or not entry.strip():
+            raise ValueError(f"review.verdict_authors entry invalid: {entry!r}")
+        logins.add(entry.strip().lower())
+    return logins
+
+
+def _comment_login(comment: dict) -> str | None:
+    author = comment.get("author")
+    if not isinstance(author, dict):
+        return None
+    login = author.get("login")
+    if not isinstance(login, str) or not login.strip():
+        return None
+    return login
+
+
+def _banned_token(token: str) -> bool:
+    if token in BANNED_TOKENS:
+        return True
+    return any(token.endswith("/" + banned) for banned in BANNED_TOKENS)
+
+
+def normalize_model(raw: str) -> str:
+    """Lowercased model id: effort suffixes and provider prefixes stripped; '' when banned."""
+    token = raw.strip().lower()
+    while True:
+        stripped = TRAILING_PAREN_RE.sub("", token)
+        match = TRAILING_EFFORT_RE.search(stripped)
+        if match:
+            stripped = stripped[:match.start()]
+        stripped = stripped.strip()
+        if stripped == token:
+            break
+        token = stripped
+    if _banned_token(token):
+        return ""
+    segment = token.rsplit("/", 1)[-1].strip()
+    if not segment or segment in BANNED_TOKENS:
+        return ""
+    return segment
+
+
+def _independence_fields(text: str) -> dict[str, str]:
+    """Line-start label values; the first copy of a key wins."""
+    fields: dict[str, str] = {}
+    for match in INDEP_FIELD_RE.finditer(text):
+        fields.setdefault(match.group(1).lower(), match.group(2).rstrip("\r").strip())
+    return fields
+
+
+def _split_tokens(value: str) -> list[str]:
+    return [token.strip() for token in value.split(",") if token.strip()]
+
+
+def _models_ok(tokens: list[str]) -> bool:
+    return bool(tokens) and all(normalize_model(t) for t in tokens)
+
+
+def _sessions_ok(tokens: list[str]) -> bool:
+    return bool(tokens) and all(not _banned_token(t.lower()) for t in tokens)
+
+
+def _review_session_ok(value: str) -> bool:
+    return bool(value) and "," not in value and not _banned_token(value.lower())
+
+
+def _missing_field_detail(fields: dict[str, str]) -> str | None:
+    if not _models_ok(_split_tokens(fields.get("implementer-model", ""))):
+        return "implementer-model"
+    if not _sessions_ok(_split_tokens(fields.get("implementer-session", ""))):
+        return "implementer-session"
+    if not _review_session_ok(fields.get("review-session", "")):
+        return "review-session"
+    return None
+
+
+def _same_session_detail(fields: dict[str, str]) -> str | None:
+    review = fields["review-session"].strip()
+    for token in _split_tokens(fields["implementer-session"]):
+        if token == review:
+            return review
+    return None
+
+
+def _same_model_detail(fields: dict[str, str], review_model: str) -> str | None:
+    reviewer = normalize_model(review_model)
+    for token in _split_tokens(fields["implementer-model"]):
+        model = normalize_model(token)
+        if model and model == reviewer:
+            return model
+    return None
+
+
+def _independence_problem(text: str, review_model: str) -> tuple[str, str] | None:
+    fields = _independence_fields(text)
+    detail = _missing_field_detail(fields)
+    if detail:
+        return "missing_independence_field", detail
+    detail = _same_session_detail(fields)
+    if detail:
+        return "same_session", detail
+    detail = _same_model_detail(fields, review_model)
+    if detail:
+        return "same_model", detail
+    return None
+
+
+def classify_verdict_comment(
+    comment: dict, policy: dict,
+) -> tuple[Verdict | None, str | None]:
+    """One comment. (None, None) means it is not a verdict.
+    (Verdict, None) means it counts, before the ticket reuse pass.
+    (None, reason) means it is ignored: malformed, no_author, author,
+    missing_independence_field, same_session, or same_model."""
+    body = comment.get("body", "")
+    first = _first_verdict_line(body)
+    if not first or not VERDICT_PREFIX_RE.match(first):
+        return None, None
+    verdict = parse_verdict(body)
+    if verdict is None:
+        return None, "malformed"
+    login = _comment_login(comment)
+    if login is None:
+        return None, "no_author"
+    if login.strip().lower() not in _verdict_author_set(policy):
+        return None, "author"
+    if is_grandfathered(comment, policy):
+        return verdict, None
+    problem = _independence_problem(body, verdict.model)
+    if problem is not None:
+        return None, problem[0]
+    return verdict, None
+
+
+def _warning_line(reason: str, detail: str) -> str:
+    return f"warning: verdict ignored ({reason}): {detail}"
+
+
+def _comment_warning(comment: dict, policy: dict, reason: str) -> str:
+    body = comment.get("body", "")
+    first = _first_verdict_line(body)
+    if reason == "malformed":
+        return f"warning: malformed verdict first line (ignored): {first}"
+    if reason in ("missing_independence_field", "same_session", "same_model"):
+        problem = _independence_problem(body, parse_verdict(body).model)
+        return _warning_line(reason, f"{problem[1]}: {first}")
+    if reason == "no_author":
+        return _warning_line(reason, first)
+    return _warning_line(reason, f"{_comment_login(comment)}: {first}")
+
+
+def select_ticket_verdicts(
+    comments: list[dict], policy: dict,
+) -> tuple[list[Verdict], list[str]]:
+    """Ticket order. Returns counted verdicts and warning lines."""
+    counted: list[Verdict] = []
     warnings: list[str] = []
+    sessions: set[str] = set()
     for comment in comments:
-        body = comment.get("body", "")
-        if not body.strip():
+        verdict, reason = classify_verdict_comment(comment, policy)
+        if verdict is None:
+            if reason is not None:
+                warnings.append(_comment_warning(comment, policy, reason))
             continue
-        first = body.strip().splitlines()[0].strip()
-        if VERDICT_PREFIX_RE.match(first) and parse_verdict(body) is None:
-            warnings.append(f"warning: malformed verdict first line (ignored): {first}")
-    return warnings
+        if not is_grandfathered(comment, policy):
+            session = _independence_fields(comment.get("body", ""))["review-session"].strip()
+            if session in sessions:
+                warnings.append(_warning_line(
+                    "reused_session", f"{session}: {_first_verdict_line(comment.get('body', ''))}",
+                ))
+                continue
+            sessions.add(session)
+        counted.append(verdict)
+    return counted, warnings
 
 
-def verdicts_from_comments(comments: list[dict]) -> list[Verdict]:
-    found = (parse_verdict(c.get("body", "")) for c in comments)
-    return [v for v in found if v is not None]
+def verdicts_from_comments(comments: list[dict], policy: dict) -> list[Verdict]:
+    return select_ticket_verdicts(comments, policy)[0]
 
 
-def ticket_verdict_history(current_pr: dict, prior_prs: list[dict]) -> list[Verdict]:
-    comments: list[dict] = []
-    for pr in prior_prs:
-        comments.extend(pr.get("comments", []))
-    comments.extend(current_pr.get("comments", []))
-    return verdicts_from_comments(comments)
+def verdict_warnings_from_comments(comments: list[dict], policy: dict) -> list[str]:
+    return select_ticket_verdicts(comments, policy)[1]
+
+
+def ticket_verdict_history(
+    current_pr: dict, prior_prs: list[dict], policy: dict,
+) -> list[Verdict]:
+    return verdicts_from_comments(_all_comment_sources(current_pr, prior_prs), policy)
 
 
 def round_status_past_base_cap(
@@ -334,6 +564,16 @@ def lint_verdict(policy: dict, text: str) -> list[str]:
     if verdict.model != policy["review"]["model"]:
         errors.append(f"model {verdict.model!r} is not {policy['review']['model']!r}")
     return errors
+
+
+def lint_independence(policy: dict, text: str) -> list[str]:
+    """Empty when the three lines show an independent review.
+    Empty when the first line does not parse; lint_verdict owns that error."""
+    verdict = parse_verdict(text)
+    if verdict is None:
+        return []
+    problem = _independence_problem(text, verdict.model)
+    return [] if problem is None else [f"{problem[0]}: {problem[1]}"]
 
 
 def _run_gh_json(argv: list[str]) -> object:
@@ -666,6 +906,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     fmt.add_argument("round", type=int)
     fmt.add_argument("--tier", required=True)
     fmt.add_argument("--label", action="append", default=[])
+    fmt.add_argument("--implementer-model", action="append", default=[],
+                     help="implementer model id (repeatable); requires the other two flags")
+    fmt.add_argument("--implementer-session", action="append", default=[],
+                     help="implementer session id (repeatable); requires the other two flags")
+    fmt.add_argument("--review-session", default=None,
+                     help="fresh review session id; requires the other two flags")
     chk = sub.add_parser("check-round", help="may the next review round run?")
     chk.add_argument("--tier", required=True)
     chk.add_argument("--label", action="append", default=[])
@@ -706,9 +952,9 @@ def _check_round(policy: dict, args: argparse.Namespace) -> int:
         if load_err:
             emit_check_round(load_err, 0, cap)
             return check_round_fail_exit()
-        for warning in verdict_warnings_from_comments(_all_comment_sources(data, prior_data)):
+        for warning in verdict_warnings_from_comments(_all_comment_sources(data, prior_data), policy):
             print(warning, file=sys.stderr)
-        history = ticket_verdict_history(data, prior_data)
+        history = ticket_verdict_history(data, prior_data, policy)
         status, round_no = next_round(policy, history, data["headRefOid"], args.tier, labels)
         if needs_t3_cos_note_check(args.tier, round_no, cap):
             assert ticket is not None
@@ -743,10 +989,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "format-verdict":
             cap = cap_for(policy, args.tier, args.label)
-            print(format_verdict(args.decision, args.sha, args.round, cap, policy["review"]["model"]))
+            print(format_verdict(
+                args.decision, args.sha, args.round, cap, policy["review"]["model"],
+                implementer_models=args.implementer_model,
+                implementer_sessions=args.implementer_session,
+                review_session=args.review_session,
+            ))
             return 0
         if args.cmd == "lint-verdict":
-            errors = lint_verdict(policy, args.text)
+            errors = lint_verdict(policy, args.text) + lint_independence(policy, args.text)
             for err in errors:
                 print(err, file=sys.stderr)
             return 1 if errors else 0
