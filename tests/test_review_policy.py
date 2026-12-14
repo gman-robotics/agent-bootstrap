@@ -359,6 +359,17 @@ class VerdictIndependenceCliTests(unittest.TestCase):
         self.assertIn("first line", err)
         self.assertNotIn("missing_independence_field", err)
 
+    def test_lint_independence_exact_texts(self) -> None:
+        cases = [
+            (GOOD_LINE, ["missing_independence_field: implementer-model"]),
+            (GOOD_LINE + "\n" + _indep_lines("grok-4.7 high"), ["same_model: grok-4.7"]),
+            (GOOD_LINE + "\n" + _indep_lines("qwen4-max", "sess-1", "sess-1"),
+             ["same_session: sess-1"]),
+        ]
+        for text, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(rp.lint_independence(POLICY, text), expected)
+
 
 class CliArgTests(unittest.TestCase):
     def _exits_2(self, *argv: str) -> None:
@@ -873,6 +884,24 @@ class TicketHistoryTests(unittest.TestCase):
         code, _, err = _check_cli([_counted("aaaaaaa", 1)], policy=policy)
         self.assertEqual(code, 2)
         self.assertIn("review_policy:", err)
+
+    def test_blank_or_non_string_author_entry_exits_2(self) -> None:
+        for entry in ("", "  ", 5):
+            with self.subTest(entry=entry):
+                policy = json.loads(json.dumps(POLICY))
+                policy["review"]["verdict_authors"] = [entry]
+                with self.assertRaises(ValueError):
+                    rp._verdict_author_set(policy)
+                code, _, err = _check_cli([_counted("aaaaaaa", 1)], policy=policy)
+                self.assertEqual(code, 2)
+                self.assertIn("review_policy:", err)
+
+    def test_non_verdict_comment_is_not_classified(self) -> None:
+        for body in ("Looks fine to me", ""):
+            with self.subTest(body=body):
+                comment = _comment(body)
+                self.assertEqual(rp.classify_verdict_comment(comment, POLICY), (None, None))
+                self.assertEqual(rp.verdict_warnings_from_comments([comment], POLICY), [])
 
     def test_check_round_end_to_end_pr_json(self) -> None:
         prior = [_counted("aaaaaaa", 1, review_session="rev-1")]

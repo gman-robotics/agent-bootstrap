@@ -351,9 +351,7 @@ def normalize_model(raw: str) -> str:
     if _banned_token(token):
         return ""
     segment = token.rsplit("/", 1)[-1].strip()
-    if not segment or segment in BANNED_TOKENS:
-        return ""
-    return segment
+    return "" if segment in BANNED_TOKENS else segment
 
 
 def _independence_fields(text: str) -> dict[str, str]:
