@@ -362,6 +362,35 @@ class VerdictIndependenceCliTests(unittest.TestCase):
         self.assertEqual((code, out, err), (0, expected, ""))
         self.assertEqual(_run("lint-verdict", out), (0, "", ""))
 
+    def test_format_reviewer_model_prints_prefix_and_effort_as_typed(self) -> None:
+        code, out, err = _run(
+            "format-verdict", "APPROVE", "6dd1f00", "1", "--tier", "T1",
+            "--reviewer-model", "openrouter/qwen4-max high",
+            "--implementer-model", "qwen4-max",
+            "--implementer-session", "impl-1",
+            "--review-session", "rev-1",
+        )
+        expected = (
+            "Verdict: APPROVE @6dd1f00 (round 1/2, openrouter/qwen4-max high)\n"
+            "Implementer-Model: qwen4-max\n"
+            "Implementer-Session: impl-1\n"
+            "Review-Session: rev-1"
+        )
+        self.assertEqual((code, out, err), (0, expected, ""))
+        code, _, err = _run("lint-verdict", out)
+        self.assertEqual(code, 1)
+        self.assertIn("same_model", err)
+
+    def test_format_reviewer_model_flag_is_stripped(self) -> None:
+        code, out, err = _run(
+            "format-verdict", "APPROVE", "6dd1f00", "1", "--tier", "T1",
+            "--reviewer-model", "  qwen4-max  ",
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "Verdict: APPROVE @6dd1f00 (round 1/2, qwen4-max)", ""),
+        )
+
     def test_format_bad_reviewer_model_exits_2(self) -> None:
         cases = (
             ("n/a", "review_policy: reviewer model 'n/a' is not a named model"),
