@@ -294,7 +294,7 @@ def _independence_cutoff(policy: dict) -> datetime | None:
     if raw is None:
         return None
     cutoff = _parse_utc(str(raw))
-    if cutoff is None:
+    if cutoff is None or cutoff.tzinfo is None:
         raise ValueError(f"invalid review.independence_cutoff {raw!r}")
     return cutoff
 
@@ -410,6 +410,8 @@ def _independence_problem(text: str, review_model: str) -> tuple[str, str] | Non
     detail = _missing_field_detail(fields)
     if detail:
         return "missing_independence_field", detail
+    if not normalize_model(review_model):
+        return "missing_independence_field", "reviewer-model"
     detail = _same_session_detail(fields)
     if detail:
         return "same_session", detail
@@ -450,7 +452,7 @@ def _warning_line(reason: str, detail: str) -> str:
     return f"warning: verdict ignored ({reason}): {detail}"
 
 
-def _comment_warning(comment: dict, policy: dict, reason: str) -> str:
+def _comment_warning(comment: dict, reason: str) -> str:
     body = comment.get("body", "")
     first = _first_verdict_line(body)
     if reason == "malformed":
@@ -474,7 +476,7 @@ def select_ticket_verdicts(
         verdict, reason = classify_verdict_comment(comment, policy)
         if verdict is None:
             if reason is not None:
-                warnings.append(_comment_warning(comment, policy, reason))
+                warnings.append(_comment_warning(comment, reason))
             continue
         if not is_grandfathered(comment, policy):
             session = _independence_fields(comment.get("body", ""))["review-session"].strip()

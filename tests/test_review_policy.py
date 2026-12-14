@@ -709,6 +709,22 @@ class TicketHistoryTests(unittest.TestCase):
         body = GOOD_LINE + "\n" + _indep_lines("grok-4.7-high")
         self.assertEqual(len(self._history([_comment(body)])), 1)
 
+    def test_banned_reviewer_model_is_missing_field(self) -> None:
+        for token in ("direct", "n/a", "none", "unknown"):
+            with self.subTest(token=token):
+                first = f"Verdict: APPROVE @abcdef1 (round 1/2, {token})"
+                comment = _comment(first + "\n" + _indep_lines())
+                verdicts, warnings = rp.select_ticket_verdicts([comment], POLICY)
+                self.assertEqual(verdicts, [])
+                self.assertEqual(warnings, [
+                    "warning: verdict ignored (missing_independence_field): "
+                    f"reviewer-model: {first}",
+                ])
+                self.assertEqual(
+                    rp.lint_independence(POLICY, first + "\n" + _indep_lines()),
+                    ["missing_independence_field: reviewer-model"],
+                )
+
     def test_qwen_max_suffix_is_not_stripped_inside_word(self) -> None:
         body = f"Verdict: REVISE @aaaaaaa (round 1/2, qwen4)\n" + _indep_lines("qwen4-max")
         self.assertEqual(len(self._history([_comment(body)])), 1)
@@ -884,6 +900,16 @@ class TicketHistoryTests(unittest.TestCase):
         code, _, err = _check_cli([_counted("aaaaaaa", 1)], policy=policy)
         self.assertEqual(code, 2)
         self.assertIn("review_policy:", err)
+
+    def test_naive_cutoff_exits_2(self) -> None:
+        policy = json.loads(json.dumps(POLICY))
+        policy["review"]["independence_cutoff"] = "2026-12-16T07:00:00"
+        with self.assertRaises(ValueError):
+            rp._independence_cutoff(policy)
+        comment = _comment(DEX_PR63_R1_VERDICT, created_at="2020-01-01T00:00:00Z")
+        code, _, err = _check_cli([comment], policy=policy)
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("review_policy:"))
 
     def test_blank_or_non_string_author_entry_exits_2(self) -> None:
         for entry in ("", "  ", 5):
