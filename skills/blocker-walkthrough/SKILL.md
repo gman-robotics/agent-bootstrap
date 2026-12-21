@@ -28,7 +28,7 @@ Use this when Tom asks: "walk me through the blockers" (or the same request in o
    - PRs that wait on Tom. Record the live head SHA and the checks of each PR.
    - Morgan's latest digest.
    - Pending question cards and open questions in chat.
-2. Keep only the autonomy Tier 3 items. The autonomy Tier 1 items are done and notified. Send the autonomy Tier 2 items to Morgan.
+2. Keep only the autonomy Tier 3 items. An item with no entry in the policy file is autonomy Tier 3, because the default approver is Tom. If an autonomy Tier 1 item is not done, the bot does it and then tells Morgan. Send the autonomy Tier 2 items to Morgan.
 3. Bundle only uniform items into one card. Examples: tickets with no priority, or parked holds as "defer all" or "walk through". Keep each Kin Tier 3 item on its own card, unless Tom approves bundling. Kin Tier 3 items are merges, deletes, name changes, and parent or spouse links.
 4. Count the cards. This count is N. Put the card that unblocks the most work first. Show N to Tom.
 5. If N = 0, tell Tom that the decision queue is clear. Then go to Phase 2.
@@ -44,29 +44,30 @@ Use this when Tom asks: "walk me through the blockers" (or the same request in o
    - Put the recommended option first. Mark it "(Recommended)".
    - Give 2 to 4 real options.
    - Do not add a skip option.
-3. Wait for the answer. Do not explain blocker 2 until Tom answers blocker 1. A Skip or silence is not an answer.
+3. Wait for the answer. Do not explain blocker 2 until Tom answers blocker 1. A Skip or silence is not an answer. After a Skip or silence, keep the same card open.
 4. When Tom answers, do these steps in the same turn:
    - Morgan sends Tom's exact words, the chosen option, the card ID, and the time (MT) to the acting bot.
    - Morgan sends Piper a priority handoff. Only Piper writes to Linear.
-   - Piper posts the decision comment on the ticket. If no ticket fits, Piper files one. Then Piper removes the label.
+   - Piper posts the decision comment on the ticket. The comment contains Tom's exact words, the chosen option, the card ID, and the time (MT). If no ticket fits, Piper files one. Then Piper removes the label, if the issue has one.
    - Confirm the log with the Linear comment URL.
    - Route the work through Morgan. Use a direct path only where Tom set one. Example: Kin merges its own green PRs.
 5. Write one sentence that confirms what was routed.
-6. Show Decision K+1 in the same turn. Do not ask "ready for the next one?"
+6. If K is less than N, show Decision K+1 in the same turn. Do not ask "ready for the next one?" If K = N, go to Phase 2 in the same turn.
 7. Repeat until Tom answers all N decisions.
 
 ## Phase 2 — Manual actions (after all decisions, or at once if N = 0)
-1. Check the live state of each item on GitHub (PR or branch) and in Linear.
-2. Remove the items that are done.
-3. Remove the items that a bot can do. Send those items to Morgan.
-4. List the actions that only Tom can do: sign-ins, credentials, payments, outside sends, prod steps, and AWS steps. Put the action that unblocks the most work first.
-5. For each action, give:
+1. Collect the candidate manual actions. Use the Phase 0 sources and Morgan's latest digest. Also use the items that the Phase 1 answers left for Tom.
+2. Check the live state of each item on GitHub (PR or branch) and in Linear.
+3. Remove the items that are done.
+4. Remove the items that a bot can do. Send those items to Morgan.
+5. List the actions that only Tom can do: sign-ins, credentials, payments, outside sends, prod steps, and AWS steps. Put the action that unblocks the most work first.
+6. For each action, give:
    - What the action is, and what it unblocks.
    - The exact next step.
    - The prepared link or runbook.
-6. You can list AWS steps for Tom. No bot starts AWS. No bot sends anything outside.
-7. If no manual action is necessary, say so in one line.
-8. Report what is now unblocked and what still waits on a manual action.
+7. You can list AWS steps for Tom. No bot starts AWS. No bot sends anything outside.
+8. If no manual action is necessary, say so in one line.
+9. Report what is now unblocked and what still waits on a manual action.
 
 ## Rules
 - One blocker at a time. One question at a time. One decision card at a time.

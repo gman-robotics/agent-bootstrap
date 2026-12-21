@@ -351,7 +351,7 @@ Skills are in `/skills/`. Read `skills/INDEX.md` at session start for the full c
 | `skills/ub-mode/SKILL.md` | `/ub-mode`, ub mode, gate report on supported code | Make it Work / Right / Practice; `scripts/run_ub_gates_ci.sh` defaults to blocking (`UB_GATES_ADVISORY=0`); the report wrapper stays advisory; a blocking mutator skip is `skipped_mutator`, not `ran_clean` |
 | `skills/why/SKILL.md` | Why is X shaped this way (rationale) | Git anchor, MCP investigators, confidence-tier synthesis |
 | `skills/project-carry-through/SKILL.md` | A project or plan is agreed; ask-or-continue decision | Carry agreed projects to completion; ask Tom only for a new decision or manual action |
-| `skills/blocker-walkthrough/SKILL.md` | "Walk me through the blockers"; open decisions | Explain blocking decisions one at a time with answer options last |
+| `skills/blocker-walkthrough/SKILL.md` | "Walk me through the blockers"; "actions-decisions"; open decisions; a Morgan decision batch | Screen by autonomy tier, ask one decision card at a time, log each answer, then list Tom's manual actions |
 | `skills/asd-ste100-writing/SKILL.md` | Any reply, report, ticket, or document for Tom or project documents | Write in ASD-STE100 Simplified Technical English |
 | `skills/compound/SKILL.md` | Capture a non-obvious verified lesson | One note in `docs/solutions/`; skip routine fixes |
 | `skills/compound-refresh/SKILL.md` | Refresh the solutions corpus | Keep / Update / Consolidate / Replace / Delete; no autofix delete |

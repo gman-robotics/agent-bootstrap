@@ -65,7 +65,7 @@ When any skill is triggered (see trigger conditions in skills/INDEX.md), read th
 - `ub-mode.md`                  → blocking by default (UB_GATES_ADVISORY=0). Run gates on new code before the PR (`bash scripts/ub_gates_container.sh`). Changed functions (crapper) and changed lines (dryer, mutator). Old debt does not block. A 20-minute mutator timeout is reported and does not block. No waiver.
 - `why.md`                      → why is X shaped this way
 - `project-carry-through.md`    → A project or plan is agreed; ask-or-continue decision
-- `blocker-walkthrough.md`      → "Walk me through the blockers"; open decisions
+- `blocker-walkthrough.md`      → "Walk me through the blockers"; "actions-decisions"; open decisions; a Morgan decision batch
 - `asd-ste100-writing.md`       → Any reply, report, ticket, or document for Tom or project documents
 
 - `compound.md`    → Capture a non-obvious verified lesson into docs/solutions
