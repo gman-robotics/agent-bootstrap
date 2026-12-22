@@ -1,19 +1,20 @@
 ---
 name: blocker-walkthrough
-description: Use when Tom asks to be walked through the blockers or open decisions; explain each blocking decision one at a time with context and answer options.
+description: Use when Tom asks to walk through open decisions or manual actions ('walk me through the blockers', 'actions-decisions'), or at a Morgan decision batch; screen by autonomy tier, ask one decision card at a time, and end with a live-checked manual-action list.
 metadata:
   short-description: One-at-a-time blocker walkthrough
 ---
 
 # blocker-walkthrough
 
-Triggers on walk me through the blockers, or the same request in other words.
+Triggers on walk me through the blockers, actions-decisions, or a Morgan decision batch.
 
 ## Quick Start
 
 1. Read `references/source.md` before acting.
-2. List and order the blockers, then explain blocker 1 fully. Put the answer options at the END of the message.
-3. Wait for the answer, act on it, then go to the next blocker. Never ask two questions at once.
+2. Phase 0: collect the decisions that wait on Tom and keep only the autonomy Tier 3 items.
+3. Phase 1: show one decision card at a time, with the answer options at the END of the message. Log each answer through Piper, then show the next card in the same turn.
+4. Phase 2: list the manual actions that only Tom can do, after a live check.
 
 ## Compatibility Notes
 

@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-10-03T16:54:49.792799+00:00",
+  "captured_at": "2026-12-21T23:56:28.885687+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/blocker-walkthrough/SKILL.md (GMA-86 standing rule skill).",
@@ -22,14 +22,21 @@
       "END of the message",
       "asd-ste100-writing",
       "project-carry-through",
-      "Use this when Tom asks to be walked through the blockers or the open decisions. It explains each blocking decision one at a time with context and answer options, until all blockers are clear.",
-      "Use this when Tom asks: \"walk me through the blockers\" (or the same request in other words).",
-      "What is blocked, and by this decision."
+      "What happens if Tom does not answer.",
+      "Do not hide risk. Do not push for a fast answer.",
+      "autonomy Tier 3",
+      "A Skip or silence is not an answer.",
+      "Only Piper writes to Linear.",
+      "version: 1.1.0",
+      "Phase 2 \u2014 Manual actions",
+      "keep the same card open",
+      "go to Phase 2 in the same turn",
+      "The comment contains Tom's exact words"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "91551890d0d74c7d75ffcfd99d7ec6833c706283515516581d4424b95533d06d",
+  "skill_sha256": "86f251245165fe9a3141b03d1e22bac42dc7af9adb2e28ad1d8d1d4a6d467af5",
   "stderr_tail": "",
   "stdout_tail": "OK: blocker-walkthrough\n",
   "verdict": "pass"

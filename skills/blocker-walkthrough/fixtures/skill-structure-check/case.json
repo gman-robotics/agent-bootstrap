@@ -12,9 +12,16 @@
       "END of the message",
       "asd-ste100-writing",
       "project-carry-through",
-      "Use this when Tom asks to be walked through the blockers or the open decisions. It explains each blocking decision one at a time with context and answer options, until all blockers are clear.",
-      "Use this when Tom asks: \"walk me through the blockers\" (or the same request in other words).",
-      "What is blocked, and by this decision."
+      "What happens if Tom does not answer.",
+      "Do not hide risk. Do not push for a fast answer.",
+      "autonomy Tier 3",
+      "A Skip or silence is not an answer.",
+      "Only Piper writes to Linear.",
+      "version: 1.1.0",
+      "Phase 2 — Manual actions",
+      "keep the same card open",
+      "go to Phase 2 in the same turn",
+      "The comment contains Tom's exact words"
     ],
     "cwd": "."
   },

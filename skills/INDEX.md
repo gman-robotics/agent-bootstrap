@@ -425,8 +425,8 @@ New cross-skill invariants (spec-gate/clarify cards, stable task names, the opti
 
 ### blocker-walkthrough
 **File**: `skills/blocker-walkthrough/SKILL.md`  
-**Trigger**: "Walk me through the blockers" (or the same request in other words); Tom asks about open decisions.  
-**What it does**: Collect and order the blocking decisions. Explain one blocker at a time (context, options, risk, no-answer outcome, recommendation, then the question with options at the END). Wait for the answer, act on it, then go to the next blocker.
+**Trigger**: "Walk me through the blockers" (or the same request in other words); "actions-decisions"; Tom asks about open decisions; a Morgan decision batch.  
+**What it does**: Collect the decisions that wait on Tom and keep only the autonomy Tier 3 items. Bundle only uniform items. Show one decision card at a time (live facts, tradeoff, no-answer outcome, recommendation, then the options at the END). Log each answer to Linear through Piper in the same turn, then show the next decision. End with a live-checked list of the manual actions that only Tom can do.
 
 ---
 
