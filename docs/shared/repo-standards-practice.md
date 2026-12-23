@@ -101,6 +101,37 @@ Use the explicit drift checklist in `skills/maintain-repo-standards/SKILL.md` (p
 
 After generating or editing standards artifacts, strip HTML comments and grep for angle-bracket placeholders; output must be empty. See `create-repo-standards` step 5.
 
+## Expiring allowlist exceptions
+
+Every lint, test, or CI allowlist exception must carry approval and an expiry date. The registry `allowlist-exceptions.json` at the repo root is the only channel for an allowlist exception. The check does not scan source files for inline exceptions.
+
+Registry format (version 1):
+
+- `exceptions`: a list of entries. Each entry must have:
+  - `id`: unique, lowercase kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`).
+  - `tool`: non-empty tool name (for example `index_skills`).
+  - `kind`: one of `lint`, `test`, `ci`.
+  - `path`: non-empty repo-relative path to the file that holds the allowlist.
+  - `reason`: non-empty explanation.
+  - `approved-by`: `morgan` or `tom` (case-insensitive). `self` and unknown approvers are rejected.
+  - `until`: exact `YYYY-MM-DD` calendar date.
+- `registered_allowlists`: a list of rows with `id`, `path`, `symbol`. Each `id` must have an entry in `exceptions` with `approved-by` and `until`. The file at `<root>/<path>` must exist and contain `symbol`, and the matching exception entry must use the same `path`.
+
+Run the check from the repo root:
+
+```bash
+python3 scripts/check_allowlist_exceptions.py
+```
+
+Options: `--root PATH` (default: cwd), `--registry PATH` (default: `<root>/allowlist-exceptions.json`), `--today YYYY-MM-DD` (tests only; default is the current UTC date). Exit codes: `0` pass, `1` findings, `2` usage error (missing registry, invalid JSON, wrong top-level shape, invalid `--today`). The check prints all findings in one run.
+
+Expiry rule (UTC): an exception is valid through its `until` date. The check fails when `today > until` and reports `expired: until <date> passed (today <date>); remove or renew the exception`. An expired entry reports `expired` only. Remove the exception or renew it with a new approval before the date passes. CI runs this check in the `unittest-and-live-gate` job (step "Expiring allowlist exceptions (GMA-761)").
+
+Scope notes:
+
+- `# noqa` and `# type: ignore` are per-line linter suppressions. They stay out of this check.
+- Do not install this check on `tmg-wiki`. That repo is exempt (linter only).
+
 ## Principles (names only)
 
 See `skills/pstack-principles/SKILL.md`: **encode-lessons-in-structure**, **prove-it-works**, **sequence-verifiable-units**.

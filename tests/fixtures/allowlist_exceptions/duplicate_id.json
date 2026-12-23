@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "dup-exception",
+      "tool": "flake8",
+      "kind": "lint",
+      "path": "scripts/sample_tool.py",
+      "reason": "First entry",
+      "approved-by": "morgan",
+      "until": "2027-03-31"
+    },
+    {
+      "id": "dup-exception",
+      "tool": "flake8",
+      "kind": "lint",
+      "path": "scripts/sample_tool.py",
+      "reason": "Second entry with the same id",
+      "approved-by": "tom",
+      "until": "2027-03-31"
+    }
+  ],
+  "registered_allowlists": []
+}
