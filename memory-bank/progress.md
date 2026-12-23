@@ -1,5 +1,11 @@
 # Progress: Multi-Agent Skills Hub
 
+## 2026-12-22 — GMA-760 local runtime in PR proof (implementer turn)
+
+**Task**: Branch `bo/gma-760-runtime-proof` from origin/main `46d23a0e`, plan Rev 3 (/tmp/bo-gma760/gma-760-plan.md). Added `scripts/check_pr_body_runtime.py` (blocking; exit 0 pass/exempt, 1 findings, 2 usage/budget error; whole-ms regression compare, 25% default, repo budget override), `docs/shared/policy/runtime-budget.json` (budgets null, tmg-wiki exempt), `tests/test_check_pr_body_runtime.py` (all plan §5 cases), runtime bullets + one format HTML comment in both PR templates (visible lines carry no placeholders), workflow step "PR body runtime (GMA-760)" after blast-radius in `ub-gates`, "Local runtime in PR proof" section in `docs/shared/repo-standards-practice.md`.
+
+**Verification**: local run in `python:3.12-slim` (throwaway container with git and node): `python -m unittest discover -s tests` 613 OK (skipped=4), about 9.1s (baseline on main `46d23a0e` 563 OK, about 9.5s). `hub_pull_request_template.py check` exit 0; `index_skills.py` OK; `verify-hub-ci` exit 0. New suite `tests.test_check_pr_body_runtime` 50 OK. crapper exit 0 (max CRAP 10.0, `main`), dryer exit 0 (no duplicates), mutator 47/47 killed. Next: independent review, then PR.
+
 ## 2026-12-07 — GMA-709 check-round Linear fetch
 
 **Task**: Branch `dex/gma-709-check-round-linear-fetch` — exact-issue Linear GraphQL + pagination; malformed payload → `linear_error`; CoS header token match; finalize preserves `unchanged_sha` / `cap_exception_refused_replan`; `--ticket` on ambiguous body.

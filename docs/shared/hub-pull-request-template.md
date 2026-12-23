@@ -41,8 +41,11 @@ Gates:
 ## Verification evidence
 
 <!-- Commands + exit codes; link heavy logs instead of pasting -->
+<!-- GMA-760 runtime lines: replace each empty value with `<seconds>s (baseline <seconds>s on main <short-sha>)`, measured on this machine in this session; the baseline is the same command on origin/main. Allowed: `N/A (no build step)` on the build line; `N/A (docs-only)` on both lines. Blocking: scripts/check_pr_body_runtime.py fails on missing lines, regressions over 25%, or a repo budget in docs/shared/policy/runtime-budget.json. -->
 
 - `python3 -m unittest discover -s tests` — exit 0
+- Local test runtime:
+- Local build runtime:
 
 ## Blast radius
 
