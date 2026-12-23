@@ -89,6 +89,17 @@ python3 /path/to/agent-bootstrap/scripts/hub_pull_request_template.py check --fi
 
 Example Linear line (concrete): `Linear: https://linear.app/gman-personal-projects/issue/GMA-412` or `Linear: N/A`.
 
+## Local runtime in PR proof
+
+`## Verification evidence` must carry two runtime lines (GMA-760):
+
+```
+Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)
+Local build runtime: N/A (no build step)
+```
+
+Measure both on the local machine in the same session; the baseline is the same command on origin/main. `N/A (docs-only)` is allowed on both lines; `N/A (no build step)` only on the build line. The blocking CI step `PR body runtime (GMA-760)` runs `scripts/check_pr_body_runtime.py`: a runtime more than 25% over baseline, or over the repo budget in `docs/shared/policy/runtime-budget.json`, fails the PR. A `null` budget means the 25% rule only; `tmg-wiki` is exempt.
+
 ## Issue templates and labels
 
 Before writing `.github/ISSUE_TEMPLATE/*`, list labels the repo actually has (`gh label list` or API). **Omit** a `labels:` key in a form when the label does not exist — GitHub rejects unknown labels. Add a question issue form only when a `question` label exists.

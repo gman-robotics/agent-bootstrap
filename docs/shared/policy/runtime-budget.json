@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "default": { "regression_pct": 25, "test_budget_s": null, "build_budget_s": null },
+  "repos": { "agent-bootstrap": { "test_budget_s": null, "build_budget_s": null } },
+  "exempt_repos": ["tmg-wiki"]
+}
