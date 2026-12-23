@@ -12,6 +12,12 @@
 
 **Verification** (local logs, this session): TDD red 41 tests (32F/2E, missing script) → green `python3 -m unittest tests.test_check_allowlist_exceptions` Ran 41 OK; `python3 scripts/check_allowlist_exceptions.py` exit 0 `allowlist-exceptions: OK (1 exceptions)`; `python3 -m unittest discover -s tests` Ran 538 — failures/errors identical to pre-change baseline (22F/4E, all Python 3.9 env: missing PyYAML/coverage). Python 3.12 suite + ub-gates deferred to Rook's `python:3.12-slim` container run.
 
+## 2026-12-22 — GMA-759 caught-twice-to-CI rule
+
+**Task**: Branch `rook/gma-759-caught-twice-ci` — caught-twice-to-CI rule added to `docs/shared/review-autonomy-policy.md` and aligned in `triage-review-feedback` (1.3.0), `correct` (1.0.1), `preservation-gate`, `skills/INDEX.md`, and exporter quick starts; `.grok/skills` re-exported.
+
+**Verification** (2026-12-22, uncommitted worktree): `export_codex_skills.py --force` exit 0; all three black-box records pass — `triage-review-feedback`, `preservation-gate`, and `correct` (`OK: correct`, record `captured_at 2026-12-23T06:39:55Z`). Container run (python:3.12-slim + `requirements-dev.txt`): `python3 -m unittest discover -s tests` 563 OK (skipped=4); `scripts/index_skills.py` exit 0; `scripts/check_skill_live.py` live-eligible for triage-review-feedback, correct, preservation-gate; verify-hub-ci OK.
+
 ## 2026-12-07 — GMA-709 check-round Linear fetch
 
 **Task**: Branch `dex/gma-709-check-round-linear-fetch` — exact-issue Linear GraphQL + pagination; malformed payload → `linear_error`; CoS header token match; finalize preserves `unchanged_sha` / `cap_exception_refused_replan`; `--ticket` on ambiguous body.

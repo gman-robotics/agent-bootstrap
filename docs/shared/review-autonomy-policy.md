@@ -3,7 +3,9 @@
 The numbers and action names live in one file:
 `docs/shared/policy/review-autonomy.json`. This page explains them and does
 not repeat them. `scripts/review_policy.py` is the only code that reads the
-file. Change the JSON, not this page, when a rule changes.
+file. Change the JSON, not this page, when a tier number or cap changes.
+The caught-twice-to-CI rule below is prose review guidance. It is not a JSON
+tier or cap, and `scripts/review_policy.py` does not read it.
 
 ## Review cap
 
@@ -91,6 +93,33 @@ Merges: `merge_approver` reads the JSON. A must-fix blocks every merge. An
 APPROVE merges by `merge-approved-pr` (or `merge-greenfield-poc-no-ci`). A
 REVISE merges only when the PR is docs-only and the verdict used the last
 allowed round.
+
+## Caught-twice-to-CI rule
+
+### Terms
+
+- **Cold review**: an independent review by a reviewer who wrote none of the
+  code under review, in a fresh session (the hub independent-review rule).
+- **Mistake class**: the underlying failure, not the file or symbol. Same
+  meaning as REPEAT in `triage-review-feedback`, including the same product
+  family.
+- **Caught twice**: the same mistake class is a confirmed FIX in a cold
+  review, and the same class was already a confirmed FIX in an earlier cold
+  review or triage on this repo or the same product family.
+- **Mechanical check**: a type check, lint rule, test, or CI script that fails
+  on a fixture that reproduces the old mistake and passes after the fix.
+
+### The rule
+
+> **Caught-twice-to-CI rule.** When a cold review catches the same mistake class twice, do not add prose to a skill, AGENTS.md, or a style guide as the fix for the class. The lane owner (Rook or Bo) asks Piper to open a T1 ticket to turn the class into a mechanical check: a type check, a lint rule, or a CI script. If the mechanical check fits in the current PR, add it in the same commit and link the ticket. If it does not fit, the T1 ticket tracks it, and the REPEAT item stays open until the check is on main. Use the strongest check that fits: types first, then lint, then a test or CI script. `tmg-wiki` is exempt (linter only). `arm` is out of scope (Defbits team).
+
+### What the T1 ticket must contain
+
+- The mistake class in one sentence.
+- The two sightings (PR and review comment links).
+- The proposed check level (type, lint, or CI script).
+- The fixture that must fail before the fix.
+- The repo.
 
 ## Autonomy tiers
 

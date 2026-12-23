@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-10-04T03:08:39.654381+00:00",
+  "captured_at": "2026-12-23T06:39:55.072442+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Mechanical structure/provenance check for skills/correct/SKILL.md (pstack 0.15.9 port).",
@@ -20,7 +20,7 @@
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "4f2ff3c357cf1c4304ef265e676792193710bf381a1a12913ea72a7f3eb4ba25",
+  "skill_sha256": "2e3ad62de74f61d6268ff53b2f131c13e70b6eabb6afd5341e26fa3bfe8187dd",
   "stderr_tail": "",
   "stdout_tail": "OK: correct\n",
   "verdict": "pass"

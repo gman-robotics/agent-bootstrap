@@ -207,6 +207,7 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
             "Inventory all claims first; verify each at the cited code location before classifying.",
             "Fix TDD-first, QA-pass before posting, reply to every thread, then re-request review.",
             "Tag every FIX NEW or REPEAT; REPEAT closes only with a mechanical check (lint/diagnostic/test/CI rule), never an instance fix or a comment — worked example: fixtures/repeat-exporter-dropped-references/.",
+            "A class caught twice in cold review gets a T1 ticket for the mechanical check.",
         ),
     ),
     "pr-shepherd": SkillConfig(
@@ -793,7 +794,7 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
             "Read `references/source.md` before acting.",
             "Group evidence into classes that happened twice.",
             "Fix at the highest level that works and prove the check fails on a past mistake.",
-            "Update the rule table in AGENTS.md or docs/shared/constitution.md.",
+            "Update the rule table in AGENTS.md or docs/shared/constitution.md; a row with no enforcing check gets a T1 ticket.",
         ),
     ),
     "recall": SkillConfig(
