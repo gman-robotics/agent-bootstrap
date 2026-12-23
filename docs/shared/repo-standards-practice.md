@@ -1,5 +1,9 @@
 # Repo standards skills (hub)
 
+## New greenfield Defbits repos
+
+For a new greenfield Defbits Software repository, follow `docs/shared/defbits-greenfield-bootstrap-playbook.md` (GMA-766) before opening parallel feature tickets. It sequences the Day-0 skeleton, the one-module calibration loop, gap tracking, and the 150-line cap on top of the standards below.
+
 ## When to run
 
 | Situation | Skill |
