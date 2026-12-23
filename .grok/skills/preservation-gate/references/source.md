@@ -57,7 +57,7 @@ artifact, not a field inside a plan document consumed by a Developer role).
 | **What it tracks** | Verified-**good** behavior from the last loop | A recurring **failure class** across reviews |
 | **Where it lives** | The plan/development document (`Dt`), one section per iteration | `skills/triage-review-feedback/SKILL.md` Step 3, inside a PR-feedback triage |
 | **Polarity** | Positive — "this works, do not break it" | Negative — "this class of bug keeps happening, block it" |
-| **Closes when** | Never — carried forward and re-verified every iteration until deliberately superseded | Closed permanently by a mechanical check (lint/test/CI) added in the fix commit |
+| **Closes when** | Never — carried forward and re-verified every iteration until deliberately superseded | Closed permanently when a mechanical check (lint/test/CI) is on main (added in the fix commit when it fits; otherwise tracked by a T1 ticket while the REPEAT item stays open until the check is on main — caught-twice-to-CI rule) |
 | **Who reads it** | Developer (must not regress), QA/Tester (re-verifies) | Whoever is triaging the next review |
 
 Never treat a Preservation Gate bullet as "closed" once the Developer's turn ends — it
@@ -89,7 +89,7 @@ reconciling them is out of scope for this skill.
 | A differently worded heading (`## What We Preserved`, `## Do Not Break`) | Use the exact literal `## Preservation Gate` heading |
 | Section present but empty (no bullets) | Add at least one bullet naming a previously verified `claim_id` |
 | Treating a Preservation Gate bullet as a completed task, dropped next iteration | Carry it forward and re-verify every iteration until deliberately superseded |
-| Closing a REPEAT finding by adding a Preservation Gate bullet instead of a mechanical check | REPEAT closes only via a lint/test/CI check in the fix commit — Preservation Gate is a different, non-substitutable mechanism |
+| Closing a REPEAT finding by adding a Preservation Gate bullet instead of a mechanical check | REPEAT closes only when a lint/test/CI check is on main (added in the fix commit when it fits; otherwise the lane owner (Rook or Bo) asks Piper to open a T1 ticket and the REPEAT item stays open until the check is on main — caught-twice-to-CI rule) — Preservation Gate is a different, non-substitutable mechanism |
 | Folding this heading's definition into `skills/reply-contract/SKILL.md` | Keep it here — see "Placement decision" above for why |
 | **REPEAT on the `dt-missing-preservation-gate` fixture closed by editing prose** | Closes only when `tests/test_evidence_packet_protocol_fixtures.py` (the `attack-12-fixture-io` class: argv/exit/stdout, run for real) goes red-then-green against the regression — never with a comment |
 

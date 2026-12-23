@@ -1,7 +1,7 @@
 ---
 name: triage-review-feedback
 description: "This skill should be used when a PR we authored receives review feedback - from a human reviewer, an AI reviewer, or an automated scanner - or when the user says 'address the review feedback on PR #N' or 'triage the comments on my PR'. Workflow: inventory every claim, verify each against the actual code/environment before classifying (FIX / DISMISS-with-evidence / JUDGMENT), tag every FIX NEW or REPEAT (REPEAT closes only with a mechanical check, never an instance fix or a comment - worked example in fixtures/repeat-exporter-dropped-references/), apply the fix batch TDD-first, run a QA pass before posting, then reply to every thread, resolve, and re-request review. The inverse of expert-pr-review."
-version: 1.2.0
+version: 1.3.0
 ---
 
 # triage-review-feedback.md — Responding to Reviews on Our Own PRs
@@ -77,9 +77,9 @@ Every item classified FIX also gets a second, orthogonal tag:
 | **NEW** | First time this failure class has been called on this repo, or on the same product family. |
 | **REPEAT** | The same failure class was already called before — on this repo, or on the same product family — regardless of which file, symbol, or PR it shows up in this time. |
 
-REPEAT is a class match, not a location match: a different file or function with the same underlying failure still counts.
+REPEAT is a class match, not a location match: a different file or function with the same underlying failure still counts. The same rule applies to a **cold review** (an independent review by a reviewer who wrote none of the code, in a fresh session): when a cold review catches the same mistake class twice, the fix is a mechanical check tracked by a T1 ticket — see the caught-twice-to-CI rule in `docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule`.
 
-**Closing a REPEAT tag is stricter than closing a NEW one.** A REPEAT item is never closed by an instance fix alone, and it is never closed by adding another PR comment, AGENTS.md line, skill line, or style-guide line — none of those are mechanical, and none of them stop the same class from recurring. Closing REPEAT requires the fix batch (Step 4) to also add one mechanical check that goes red on a fixture reproducing the old bug and green once the fix lands: a lint rule, a compiler/type-checker diagnostic, a failing-then-green test, or a CI rule. If no mechanical check is added, the item stays open no matter how many times it has been fixed by hand.
+**Closing a REPEAT tag is stricter than closing a NEW one.** A REPEAT item is never closed by an instance fix alone, and it is never closed by adding another PR comment, AGENTS.md line, skill line, or style-guide line — none of those are mechanical, and none of them stop the same class from recurring. Closing REPEAT requires the fix batch (Step 4) to also add one mechanical check that goes red on a fixture reproducing the old bug and green once the fix lands: a lint rule, a compiler/type-checker diagnostic, a failing-then-green test, or a CI rule. When the check does not fit this PR, the lane owner (Rook or Bo) asks Piper to open a T1 ticket for it, and the REPEAT item stays open until the check is on main. If no mechanical check is on main, the item stays open no matter how many times it has been fixed by hand.
 
 **Worked example in this repo**: `fixtures/repeat-exporter-dropped-references/` — a real failure class (`scripts/export_codex_skills.py`'s `--force` re-export dropping hand-added `references/` files) called NEW once, then REPEATed twice with no mechanical check, then finally closed by `tests/test_export_codex_skills.py::test_force_reexport_preserves_hand_added_reference_files` (red before the exporter fix, green after) plus the fix itself. This is not a hypothetical — that exact history is logged in `memory-bank/progress.md` (2026-08-22, three separate entries).
 
@@ -91,7 +91,7 @@ REPEAT is a class match, not a location match: a different file or function with
 
 1. Apply all FIX items on the PR branch following `write-tests.md` (failing test first where behavior changes).
 2. One logical concern per commit where practical; reference the review item in the commit body.
-3. For any item tagged **REPEAT**, the same commit must add the mechanical check named in Step 3 (lint rule, compiler/type diagnostic, failing-then-green test, or CI rule) — a REPEAT fix with no mechanical check is not done.
+3. For any item tagged **REPEAT**, the same commit must add the mechanical check named in Step 3 (lint rule, compiler/type diagnostic, failing-then-green test, or CI rule), or, when the check does not fit this PR, the lane owner (Rook or Bo) asks Piper to open a T1 ticket for it; the REPEAT item stays open until the check is on main (caught-twice-to-CI rule, `docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule`).
 4. Run the full affected suite green before moving on.
 5. If a fix changes a documented contract (migration comments, API docs), update the document in the same commit — contract text and code must never disagree.
 
@@ -132,7 +132,7 @@ For every FIX tagged **NEW** this pass, add a second line naming the failure cla
 | Posting replies before pushing the fix commits | Push first; replies should cite real SHAs |
 | Resolving a human's blocking thread unilaterally | Reply with evidence and let them resolve, or get explicit agreement |
 | Forgetting to re-request review after responding | Always re-request — an answered review with no re-request is invisible to the reviewer |
-| Closing a REPEAT with an instance fix and a "won't happen again" comment | Add the lint/diagnostic/test/CI rule named in Step 3 in the same fix commit, or leave it open |
+| Closing a REPEAT with an instance fix and a "won't happen again" comment | Add the lint/diagnostic/test/CI rule named in Step 3 in the same fix commit, or the lane owner (Rook or Bo) asks Piper to open a T1 ticket for it and leaves the item open until the check is on main |
 | Closing a REPEAT by adding a line to AGENTS.md, a skill, or a style guide | Soft guidance is not mechanical; it does not close REPEAT on its own |
 | Skipping the NEW failure-class note because the fix "was obvious" | Record it anyway — it is what makes the next sighting recognizable as REPEAT |
 

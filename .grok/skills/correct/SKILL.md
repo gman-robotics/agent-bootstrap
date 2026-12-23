@@ -14,7 +14,7 @@ Triggers on /correct or the second correction of the same mistake class.
 1. Read `references/source.md` before acting.
 2. Group evidence into classes that happened twice.
 3. Fix at the highest level that works and prove the check fails on a past mistake.
-4. Update the rule table in AGENTS.md or docs/shared/constitution.md.
+4. Update the rule table in AGENTS.md or docs/shared/constitution.md; a row with no enforcing check gets a T1 ticket.
 
 ## Compatibility Notes
 
