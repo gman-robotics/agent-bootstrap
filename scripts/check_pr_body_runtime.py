@@ -74,8 +74,12 @@ def _visible_lines(body: str) -> list[tuple[int, str]]:
     return visible
 
 
-def section_text(body: str) -> str | None:
-    """Return the body of the first `## Verification evidence` section, or None if absent."""
+def section_text(body: str) -> list[tuple[int, str]] | None:
+    """Visible lines of the first `## Verification evidence` section, or None if absent.
+
+    Comment and fence state comes from the full-body parse in `_visible_lines`,
+    so a `<!--` on the heading line itself still hides the lines after it.
+    """
     visible = _visible_lines(body)
     start: int | None = None
     for index, shown in visible:
@@ -89,22 +93,18 @@ def section_text(body: str) -> str | None:
         if index > start and (shown.startswith("## ") or shown.startswith("# ")):
             end = index
             break
-    return "\n".join(body.splitlines()[start + 1 : end])
+    return [(index, shown) for index, shown in visible if start < index < end]
 
 
-def countable_lines(text: str) -> list[str]:
-    """Drop HTML comments, fenced blocks, and indented code blocks."""
-    return [
-        shown
-        for _, shown in _visible_lines(text)
-        if not _is_indented_code_line(shown)
-    ]
+def countable_lines(visible: list[tuple[int, str]]) -> list[str]:
+    """Drop indented code blocks from already-masked, fence-filtered lines."""
+    return [shown for _, shown in visible if not _is_indented_code_line(shown)]
 
 
-def runtime_values(text: str) -> dict[str, list[str]]:
+def runtime_values(visible: list[tuple[int, str]]) -> dict[str, list[str]]:
     """Map each kind to its runtime values in section order (backticks stripped)."""
     found: dict[str, list[str]] = {kind: [] for kind in _KINDS}
-    for line in countable_lines(text):
+    for line in countable_lines(visible):
         match = _RUNTIME_LINE.match(line.replace("`", ""))
         if match:
             found[match.group(1).lower()].append(match.group(2).strip())
@@ -169,8 +169,8 @@ def format_error(label: str) -> str:
 
 def check_body(body: str, policy: dict | None = None, repo: str = "agent-bootstrap") -> list[str]:
     policy = DEFAULT_POLICY if policy is None else policy
-    text = section_text(body)
-    values = runtime_values(text) if text is not None else {kind: [] for kind in _KINDS}
+    section = section_text(body)
+    values = runtime_values(section) if section is not None else {kind: [] for kind in _KINDS}
     rules = repo_rules(policy, repo)
     findings: list[str] = []
     for kind in _KINDS:

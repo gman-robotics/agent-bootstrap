@@ -279,6 +279,36 @@ class CheckPrBodyRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(check_body(inline), [TEST_MISSING, BUILD_MISSING])
 
+    def test_comment_open_on_heading_line_hides_runtime_lines(self) -> None:
+        body = (
+            "## Verification evidence <!--\n"
+            "- Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)\n"
+            "- Local build runtime: N/A (no build step)\n"
+            "-->\n"
+        )
+        self.assertEqual(check_body(body), [TEST_MISSING, BUILD_MISSING])
+        code, out = run_main(body)
+        self.assertEqual(code, 1)
+        self.assertIn(TEST_MISSING, out)
+        self.assertIn(BUILD_MISSING, out)
+
+    def test_unclosed_comment_on_heading_line_hides_runtime_lines(self) -> None:
+        body = (
+            "## Verification evidence <!--\n"
+            "- Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)\n"
+            "- Local build runtime: N/A (no build step)\n"
+        )
+        self.assertEqual(check_body(body), [TEST_MISSING, BUILD_MISSING])
+        code, out = run_main(body)
+        self.assertEqual(code, 1)
+        self.assertIn(TEST_MISSING, out)
+        self.assertIn(BUILD_MISSING, out)
+
+    def test_normal_heading_with_valid_runtime_lines_passes(self) -> None:
+        code, out = run_main(PASS_BODY)
+        self.assertEqual(code, 0)
+        self.assertNotIn("::error", out)
+
     def test_bullet_star_and_backticks_are_accepted(self) -> None:
         body = evidence(
             "* Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
