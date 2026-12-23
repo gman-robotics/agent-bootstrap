@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "sample-registered",
+      "tool": "index_skills",
+      "kind": "ci",
+      "path": "scripts/sample_tool.py",
+      "reason": "Sample registered allowlist fixture",
+      "approved-by": "morgan",
+      "until": "2027-03-31"
+    }
+  ],
+  "registered_allowlists": [
+    {
+      "id": "sample-registered",
+      "path": "scripts/sample_tool.py",
+      "symbol": "MISSING_SYMBOL"
+    }
+  ]
+}

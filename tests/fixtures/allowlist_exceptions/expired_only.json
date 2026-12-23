@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "expired-registered",
+      "tool": "index_skills",
+      "kind": "ci",
+      "path": "scripts/sample_tool.py",
+      "reason": "Sample expired registered fixture",
+      "approved-by": "morgan",
+      "until": "2026-12-21"
+    }
+  ],
+  "registered_allowlists": [
+    {
+      "id": "expired-registered",
+      "path": "scripts/missing_file.py",
+      "symbol": "SAMPLE_ALLOWLIST"
+    }
+  ]
+}

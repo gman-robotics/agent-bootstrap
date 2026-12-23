@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "sample-lint-exception",
+      "tool": "flake8",
+      "kind": "lint",
+      "path": "",
+      "reason": "Sample exception fixture",
+      "approved-by": "morgan",
+      "until": "2027-03-31"
+    }
+  ],
+  "registered_allowlists": []
+}
