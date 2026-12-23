@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "sample-lint-exception",
+      "tool": "flake8",
+      "kind": "lint",
+      "path": "scripts/sample_tool.py",
+      "reason": "Sample exception fixture",
+      "approved-by": "self",
+      "until": "2027-3-1"
+    },
+    {
+      "id": "second-exception",
+      "tool": "pytest",
+      "kind": "test",
+      "path": "tests/sample_test.py",
+      "approved-by": "morgan"
+    }
+  ],
+  "registered_allowlists": [
+    {
+      "id": "ghost-allowlist",
+      "path": "scripts/sample_tool.py",
+      "symbol": "SAMPLE_ALLOWLIST"
+    }
+  ]
+}

@@ -1,5 +1,17 @@
 # Progress: Multi-Agent Skills Hub
 
+## 2026-12-22 — GMA-761 ub-gates harness fix (crapper/mutator)
+
+**Task**: Fix the two local ub-gates findings on the GMA-761 branch (uncommitted per task): (1) subprocess-only tests gave coverage.py 4–15% (crapper 117.5 > 30) and the mutator symlink overlay 0% killed because `Path(__file__).resolve()` bypassed the mutated copy; (2) `load_registry` CC=11. `tests/test_check_allowlist_exceptions.py` helper now runs `main(argv)` in-process with `contextlib.redirect_stdout/redirect_stderr` + `SystemExit` int-code capture (pattern from `tests/test_review_policy.py`); 3 subprocess smokes use relative script paths, no `.resolve()` anywhere. Added branch/edge unit tests (non-string approved-by/until/id/tool/path/reason/kind, registered row id/path/symbol shape errors, until==today vs yesterday, expired-entry suppression incl. partial-match `all()`, default registry/root/today, empty/whitespace strings, non-UTF-8 bytes, `__main__` guard via `runpy`). Script: shape validation extracted to `_registry_shape_error` + `_rows_shape_error` + `_row_fields_error`; `registered_findings` target checks extracted to `_registration_target_missing`. Behavior unchanged (characterization-first parity).
+
+**Verification** (local logs, this session): `python3 -m unittest tests.test_check_allowlist_exceptions` Ran 73 OK; `python3 -m coverage run --branch --source=scripts.check_allowlist_exceptions` + report → 100% (157 stmts / 76 branches, 0 missing); AST decision-point CC check max 7 across all functions; `python3 scripts/check_allowlist_exceptions.py` exit 0 `allowlist-exceptions: OK (1 exceptions)`; `discover -s tests` Ran 570 — 22F/4E identical to the pre-existing Python 3.9 env baseline (PyYAML/coverage/3.10+ syntax). Actual crapper/mutator runs remain in Rook's `python:3.12-slim` container.
+
+## 2026-12-22 — GMA-761 expiring allowlist exceptions
+
+**Task**: Branch `rook/gma-761-expiring-exceptions` (Rev 3 plan, uncommitted per task) — stdlib-only `scripts/check_allowlist_exceptions.py` validating `allowlist-exceptions.json` (`approved-by` morgan/tom case-insensitive, `until` YYYY-MM-DD UTC, valid through `until`, fails when `today > until`; registered allowlist path/symbol checks; exit 0/1/2). Registry seeds `index-grandfathered-skills` until 2027-03-31. CI step "Expiring allowlist exceptions (GMA-761)" in `unittest-and-live-gate` after unit tests; docs section in `docs/shared/repo-standards-practice.md` (noqa/type-ignore exempt, tmg-wiki exempt).
+
+**Verification** (local logs, this session): TDD red 41 tests (32F/2E, missing script) → green `python3 -m unittest tests.test_check_allowlist_exceptions` Ran 41 OK; `python3 scripts/check_allowlist_exceptions.py` exit 0 `allowlist-exceptions: OK (1 exceptions)`; `python3 -m unittest discover -s tests` Ran 538 — failures/errors identical to pre-change baseline (22F/4E, all Python 3.9 env: missing PyYAML/coverage). Python 3.12 suite + ub-gates deferred to Rook's `python:3.12-slim` container run.
+
 ## 2026-12-22 — GMA-759 caught-twice-to-CI rule
 
 **Task**: Branch `rook/gma-759-caught-twice-ci` — caught-twice-to-CI rule added to `docs/shared/review-autonomy-policy.md` and aligned in `triage-review-feedback` (1.3.0), `correct` (1.0.1), `preservation-gate`, `skills/INDEX.md`, and exporter quick starts; `.grok/skills` re-exported.

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "exceptions": [
+    {
+      "id": "index-grandfathered-skills",
+      "tool": "index_skills",
+      "kind": "ci",
+      "path": "scripts/index_skills.py",
+      "reason": "20 skills listed before the black-box live gate existed",
+      "approved-by": "morgan",
+      "until": "2027-03-31"
+    }
+  ],
+  "registered_allowlists": [
+    {
+      "id": "index-grandfathered-skills",
+      "path": "scripts/index_skills.py",
+      "symbol": "GRANDFATHERED_SKILLS"
+    }
+  ]
+}

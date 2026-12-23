@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "exceptions": [],
+  "registered_allowlists": [
+    {
+      "id": "ghost-allowlist",
+      "path": "scripts/sample_tool.py",
+      "symbol": "SAMPLE_ALLOWLIST"
+    }
+  ]
+}
