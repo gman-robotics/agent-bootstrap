@@ -23,7 +23,8 @@ DEFAULT_POLICY = {
 }
 
 _HEADING = "## verification evidence"
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_COMMENT_CLOSED = re.compile(r"<!--[\s\S]*?-->")
+_COMMENT_UNCLOSED = re.compile(r"<!--[\s\S]*$")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _RUNTIME_LINE = re.compile(r"^\s*(?:[-*]\s+)?Local (test|build) runtime:\s*(.+)$", re.IGNORECASE)
 _VALUE = re.compile(
@@ -34,39 +35,70 @@ _NA_VALUE = re.compile(r"^N/A \((docs-only|no build step)\)$")
 _KINDS = ("test", "build")
 
 
-def section_text(body: str) -> str | None:
-    """Return the body of the first `## Verification evidence` section, or None if absent."""
-    lines = body.splitlines()
-    start: int | None = None
-    for index, line in enumerate(lines):
-        if line.strip().lower() == _HEADING:
-            start = index
-            break
-    if start is None:
-        return None
-    end = len(lines)
-    for index in range(start + 1, len(lines)):
-        if lines[index].startswith("## ") or lines[index].startswith("# "):
-            end = index
-            break
-    return "\n".join(lines[start + 1 : end])
+def _mask_html_comments(raw: str) -> str:
+    """Blank out HTML comments, keeping newlines so line numbers stay aligned.
+
+    An unclosed <!-- hides through end of string.
+    """
+
+    def blank(match: re.Match[str]) -> str:
+        return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
+
+    without_closed = _COMMENT_CLOSED.sub(blank, raw)
+    return _COMMENT_UNCLOSED.sub(blank, without_closed)
 
 
-def countable_lines(text: str) -> list[str]:
-    """Drop HTML comments, fenced blocks, and indented code blocks."""
-    kept: list[str] = []
+def _is_indented_code_line(line: str) -> bool:
+    """Markdown indented code block (4+ spaces after optional blockquote markers)."""
+    rest = line
+    while rest.lstrip().startswith(">"):
+        rest = rest.lstrip()[1:]
+        if rest.startswith(" "):
+            rest = rest[1:]
+    return bool(rest.startswith("    ") and rest.strip())
+
+
+def _visible_lines(body: str) -> list[tuple[int, str]]:
+    """Index each line outside fences and HTML comments, with comment text removed."""
+    visible: list[tuple[int, str]] = []
     fence: str | None = None
-    for line in _COMMENT.sub("", text).splitlines():
-        marker = _FENCE.match(line)
+    for index, shown in enumerate(_mask_html_comments(body).splitlines()):
+        marker = _FENCE.match(shown)
         if fence is None:
             if marker:
                 fence = marker.group(1)[0]
                 continue
-            if not line.startswith("    "):
-                kept.append(line)
+            visible.append((index, shown))
         elif marker and marker.group(1)[0] == fence:
             fence = None
-    return kept
+    return visible
+
+
+def section_text(body: str) -> str | None:
+    """Return the body of the first `## Verification evidence` section, or None if absent."""
+    visible = _visible_lines(body)
+    start: int | None = None
+    for index, shown in visible:
+        if shown.strip().lower() == _HEADING:
+            start = index
+            break
+    if start is None:
+        return None
+    end = len(body.splitlines())
+    for index, shown in visible:
+        if index > start and (shown.startswith("## ") or shown.startswith("# ")):
+            end = index
+            break
+    return "\n".join(body.splitlines()[start + 1 : end])
+
+
+def countable_lines(text: str) -> list[str]:
+    """Drop HTML comments, fenced blocks, and indented code blocks."""
+    return [
+        shown
+        for _, shown in _visible_lines(text)
+        if not _is_indented_code_line(shown)
+    ]
 
 
 def runtime_values(text: str) -> dict[str, list[str]]:

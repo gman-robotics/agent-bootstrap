@@ -234,6 +234,51 @@ class CheckPrBodyRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(check_body(body), [TEST_MISSING, BUILD_MISSING])
 
+    def test_heading_inside_fence_does_not_end_section(self) -> None:
+        body = evidence(
+            "```bash",
+            "# local",
+            "python3 -m unittest discover -s tests",
+            "```",
+            "",
+            "- Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
+            "- Local build runtime: 5s (baseline 4.8s on main 46d23a0)",
+        )
+        code, out = run_main(body)
+        self.assertEqual(code, 0)
+        self.assertNotIn("::error", out)
+
+    def test_heading_inside_html_comment_does_not_end_section(self) -> None:
+        body = evidence(
+            "<!--",
+            "## Draft heading",
+            "-->",
+            "- Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
+            "- Local build runtime: N/A (no build step)",
+        )
+        self.assertEqual(check_body(body), [])
+
+    def test_blockquote_indented_lines_do_not_count(self) -> None:
+        body = evidence(
+            ">     Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
+            ">     Local build runtime: N/A (no build step)",
+        )
+        self.assertEqual(check_body(body), [TEST_MISSING, BUILD_MISSING])
+
+    def test_unclosed_html_comment_hides_rest(self) -> None:
+        body = evidence(
+            "<!--",
+            "Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
+            "Local build runtime: N/A (no build step)",
+        )
+        self.assertEqual(check_body(body), [TEST_MISSING, BUILD_MISSING])
+        inline = evidence(
+            "commands ran <!--",
+            "Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
+            "Local build runtime: N/A (no build step)",
+        )
+        self.assertEqual(check_body(inline), [TEST_MISSING, BUILD_MISSING])
+
     def test_bullet_star_and_backticks_are_accepted(self) -> None:
         body = evidence(
             "* Local test runtime: 12.4s (baseline 11.6s on main 46d23a0)",
