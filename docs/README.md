@@ -43,6 +43,7 @@ Applies across all projects. Examples:
 - Shared data types (user, org, timestamp format)
 - Standard CI/CD pipeline patterns
 - Cross-project architectural decisions
+- `defbits-greenfield-bootstrap-playbook.md` — Day-0 bootstrap standard for new greenfield Defbits Software repos (GMA-766)
 
 ## `projects/<name>/` — Per-Project Technical Docs
 
