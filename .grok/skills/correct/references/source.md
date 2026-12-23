@@ -1,7 +1,7 @@
 ---
 name: correct
 description: "Find mistake classes agents keep repeating and make each one impossible. Prefer architecture, then types, then a lint whose error names the fix, then a test. Docs last. Use for /correct or after the same correction lands twice."
-version: 1.0.0
+version: 1.0.1
 ---
 
 # correct
@@ -51,11 +51,11 @@ Read recent commits, reverts, review comments, agent instruction files (`AGENTS.
 
 ## Fix and prove
 
-Fix the most frequent classes now, one commit each. Prove each new check fails on a real past mistake. Run the same command locally and in CI. Exceptions go on the offending line with a reason, an expiry date, and a human approval.
+Fix the most frequent classes now, one commit each. Prove each new check fails on a real past mistake. Run the same command locally and in CI. Exceptions go on the offending line with a reason, an expiry date, and a human approval. When a cold review catches the same mistake class twice, the caught-twice-to-CI rule applies: the lane owner (Rook or Bo) asks Piper to open a T1 ticket for the mechanical check (`docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule`).
 
 ## Keep the rule table
 
-Keep a table in the agent instruction file (`AGENTS.md` or `docs/shared/constitution.md`) that pairs each rule with what enforces it. When the operator corrects you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that is a repeat: fix it at the highest level in the same change. Drop a rule once its mistake cannot happen.
+Keep a table in the agent instruction file (`AGENTS.md` or `docs/shared/constitution.md`) that pairs each rule with the mechanical check that enforces it. When the operator corrects you, fix the mistake and add the rule. If the rule was already there and nothing enforces it, that is a repeat: fix it at the highest level in the same change when the check fits; otherwise the lane owner (Rook or Bo) asks Piper to open a T1 ticket for the check, and the item stays open until the check is on main (caught-twice-to-CI rule). Drop a rule once its mistake cannot happen.
 
 **Reply:** each class with its evidence, the level you picked, and why a higher level did not work.
 
@@ -63,4 +63,4 @@ Keep a table in the agent instruction file (`AGENTS.md` or `docs/shared/constitu
 
 Adapted from [cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT), pstack 0.15.9 (2026-10-03). Native multi-harness hub playbook — not a marketplace plugin copy. Cursor-only harness names stripped per `skills/subagent-routing/SKILL.md`.
 
-*Last updated: 2026-10-03 | Hub version: 0.12.0*
+*Last updated: 2026-12-22 | Hub version: 0.12.0*
