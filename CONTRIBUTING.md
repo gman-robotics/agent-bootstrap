@@ -22,14 +22,14 @@ We use the same workflows the agents use — this keeps quality high and consist
 4. Update `AGENTS.md` → "Other Key Skills" section if it's a new core skill.
 5. Update relevant memory-bank files if the skill affects project context.
 6. Open a Pull Request. Use the **"New Skill"** PR template.
-7. Re-export the Grok packaging afterwards (`python scripts/export_codex_skills.py --output-dir .grok/skills --force`) and refresh symlinks under `.grok/agents/` so Grok users receive the updates with zero manual steps. See the Grok subsection in AGENTS.md.
+7. Re-export the Grok packaging afterwards (`python scripts/export_codex_skills.py --output-dir .grok/skills --force`) and refresh symlinks under `.grok/agents/` so Grok users receive the updates with zero manual steps. CI verifies this with `python3 scripts/export_codex_skills.py --check`. See the Grok subsection in AGENTS.md.
 8. If you edit the skill again later, re-run step 3 first — `check_skill_live.py` fails on the stale `skill_sha256` until you do.
 
 ### 2. Adding or Updating an Agent Role
 1. Create/edit in `agents/`.
 2. Update `AGENTS.md` → "Agents — Reusable Role Definitions".
 3. Add usage examples in the relevant skill (e.g., plan-code-review-workflow.md).
-4. Re-export the Grok packaging afterwards (`python scripts/export_codex_skills.py --output-dir .grok/skills --force`) and refresh symlinks under `.grok/agents/` so Grok users receive the updates with zero manual steps. See the Grok subsection in AGENTS.md.
+4. Re-export the Grok packaging afterwards (`python scripts/export_codex_skills.py --output-dir .grok/skills --force`) and refresh symlinks under `.grok/agents/` so Grok users receive the updates with zero manual steps. CI verifies this with `python3 scripts/export_codex_skills.py --check`. See the Grok subsection in AGENTS.md.
 
 ### 3. Adding a Common Project to manifest.yaml
 1. Add the project with absolute path, description, primary tech, `memory_bank_path`, and `docs_path`.
