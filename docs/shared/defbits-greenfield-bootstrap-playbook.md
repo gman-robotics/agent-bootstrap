@@ -42,7 +42,7 @@ Copy these guardrails from the agent-bootstrap hub into the new repo:
 | `scripts/ub_go_coverage.py` | same path |
 | `docs/shared/policy/runtime-budget.json` | same path |
 
-The ub-gates action reads `scripts/ub-tools.lock` and runs `scripts/run_ub_gates_ci.sh` under its `hub-path` input (default `.`). That script calls `scripts/ub_changed_scope.py` and, for Go files, `scripts/ub_go_coverage.py`. Copy all four files with the action.
+The ub-gates action reads `scripts/ub-tools.lock` and runs `scripts/run_ub_gates_ci.sh` under its `hub-path` input (default `.`). That script calls `scripts/ub_changed_scope.py` and, for Go files, `scripts/ub_go_coverage.py`. Copy all four files with the action. The copied `scripts/ub-tools.lock` pins `rust_image=rust:1.90`.
 
 `scripts/check_pr_body_runtime.py` reads `docs/shared/policy/runtime-budget.json` by default and exits 2 if the file is missing. Keep that path in the new repo. A repo can use another path only if the CI step passes `--budget-file <path>`.
 

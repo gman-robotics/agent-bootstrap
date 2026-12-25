@@ -32,6 +32,9 @@ jobs:
       - name: Expiring allowlist exceptions (GMA-761)
         run: python3 scripts/check_allowlist_exceptions.py
 
+      - name: ub-gates defaults (GMA-770)
+        run: python3 scripts/check_ub_gates_defaults.py
+
       - name: Verify INDEX live gate (check_skill_live)
         run: python3 scripts/index_skills.py
 
@@ -85,7 +88,7 @@ jobs:
           advisory: "0"
           base-ref: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
           coverage-command: coverage run -m unittest discover -s tests && mkdir -p target/coverage/python && coverage lcov -o target/coverage/python/lcov.info
-          mutator-test-command: python -m unittest discover -s tests
+          mutator-test-command: python -m unittest discover -f -s tests
           rust: "false"
           hub-path: "."
 

@@ -1,0 +1,2 @@
+rust_image=rust:1.83
+go_image=golang:1.26

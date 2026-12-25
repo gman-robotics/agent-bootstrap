@@ -4,7 +4,7 @@
 # Worktree is mounted read-only. The main git directory is mounted read-only
 # when it lives outside the worktree. Tools are installed only inside the
 # container. The image comes from scripts/ub-tools.lock: rust_image
-# (rust:1.83) or go_image (golang:1.26) when the worktree lists go.mod.
+# (rust:1.90) or go_image (golang:1.26) when the worktree lists go.mod.
 # UB_GATES_IMAGE overrides that choice. A worktree with go.mod and
 # Cargo.toml needs UB_GATES_IMAGE. uv venv, pinned crapper/dryer/mutator.
 # The throwaway clone is cleared except .git, then the mounted worktree is
@@ -21,7 +21,7 @@ usage() {
 Usage: bash scripts/ub_gates_container.sh [--help] [--worktree PATH] [--main-git PATH] [--metrics-dir PATH]
 
 Run scripts/run_ub_gates_ci.sh inside `docker run --rm`.
-The image comes from scripts/ub-tools.lock (`rust_image`, default rust:1.83).
+The image comes from scripts/ub-tools.lock (`rust_image`, default rust:1.90).
 A worktree that lists go.mod and no Cargo.toml uses `go_image` (golang:1.26).
 Set UB_GATES_IMAGE to select the image. Set it when the worktree has both
 go.mod and Cargo.toml. uv creates a Python 3.13 virtualenv inside the
