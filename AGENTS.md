@@ -246,6 +246,7 @@ When using **Grok 4.3+ CLI/TUI** (or compatible), the hub provides first-class n
 **Maintenance for contributors**:
 - Edit the canonical sources in `skills/*.md` and `agents/*.md` only.
 - After changes: `python scripts/export_codex_skills.py --output-dir .grok/skills --force` (re-generates thin wrappers) and update any symlinks under `.grok/agents/`.
+- CI runs `python3 scripts/export_codex_skills.py --check` and fails when a committed copy differs from the fresh export, so a skill change must include the re-export.
 - This keeps Grok users in sync without duplication or drift.
 - See `skills/delegation-patterns/SKILL.md` and `skills/subagent-routing/SKILL.md` for advanced spawning patterns (Haiku vs Sonnet model selection, parallel calls, worktree isolation).
 

@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Export agent-bootstrap skills into Codex global-skill folders."""
+"""Export agent-bootstrap skills into Codex global-skill folders.
+
+--check compares committed copies against a fresh export without writing to
+the repository (GMA-771). Exit codes: 0 pass, 1 drift findings, 2 usage or
+input error.
+"""
 
 from __future__ import annotations
 
 import argparse
 import shutil
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1153,7 +1160,58 @@ def export_skills(source_dir: Path, output_dir: Path, force: bool = False) -> li
     return exported_paths
 
 
-def parse_args() -> argparse.Namespace:
+CHECK_FIX_COMMAND = "python3 scripts/export_codex_skills.py --output-dir .grok/skills --force"
+DEFAULT_CHECK_COPIES = (Path(".grok/skills"), Path("packages/grok"))
+OPTIONAL_CHECK_COPIES = frozenset({Path("packages/grok")})
+
+
+def tree_files(root: Path) -> dict[Path, bytes]:
+    return {
+        path.relative_to(root): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def copy_drift_findings(expected: dict[Path, bytes], copy_dir: Path) -> list[str]:
+    """Label every difference between the fresh export and one committed copy."""
+    actual = tree_files(copy_dir)
+    findings: list[str] = []
+    for rel in sorted(expected.keys() | actual.keys()):
+        if rel not in actual:
+            findings.append(f"missing: {copy_dir / rel}")
+        elif rel not in expected:
+            findings.append(f"extra: {copy_dir / rel}")
+        elif expected[rel] != actual[rel]:
+            findings.append(f"changed: {copy_dir / rel}")
+    return findings
+
+
+def check_copies(source_dir: Path, copies: list[Path]) -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        export_skills(source_dir, Path(tmp))
+        expected = tree_files(Path(tmp))
+        findings: list[str] = []
+        checked = 0
+        for copy_dir in copies:
+            if not copy_dir.is_dir():
+                if copy_dir in OPTIONAL_CHECK_COPIES:
+                    print(f"{copy_dir}: not present, skipped")
+                    continue
+                print(f"copy directory not found: {copy_dir}", file=sys.stderr)
+                return 2
+            findings.extend(copy_drift_findings(expected, copy_dir))
+            checked += 1
+    if findings:
+        for finding in findings:
+            print(finding)
+        print(f"fix: {CHECK_FIX_COMMAND}")
+        return 1
+    print(f"skill export check: OK ({checked} copies)")
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--source-dir",
@@ -1164,19 +1222,40 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        required=True,
-        help="Directory where Codex skill folders should be written.",
+        default=None,
+        help="Directory where Codex skill folders should be written (required unless --check).",
     )
     parser.add_argument(
         "--force",
         action="store_true",
         help="Overwrite existing generated skill folders in the output directory.",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Compare committed copies (.grok/skills, packages/grok if present, or --output-dir) "
+        "against a fresh export without writing. Exit 0 match, 1 drift, 2 usage/input error.",
+    )
+    args = parser.parse_args(argv)
+    if args.check and args.force:
+        parser.error("--check cannot be combined with --force")
+    if not args.check and args.output_dir is None:
+        parser.error("the following arguments are required: --output-dir")
+    return args
 
 
-def main() -> int:
-    args = parse_args()
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.check:
+        if not args.source_dir.is_dir():
+            print(f"source directory not found: {args.source_dir}", file=sys.stderr)
+            return 2
+        copies = [args.output_dir] if args.output_dir is not None else list(DEFAULT_CHECK_COPIES)
+        try:
+            return check_copies(args.source_dir, copies)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     exported_paths = export_skills(args.source_dir, args.output_dir, force=args.force)
     for path in exported_paths:
         print(path)
