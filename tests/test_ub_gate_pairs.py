@@ -24,7 +24,7 @@ COVERAGE_CMD = (
     " && mkdir -p target/coverage/python"
     " && coverage lcov -o target/coverage/python/lcov.info"
 )
-MUTATOR_CMD = "python -m unittest discover -s tests -p 'check_*.py'"
+MUTATOR_CMD = "python -m unittest discover -f -s tests -p 'check_*.py'"
 
 # Survivors are mutator exit 3. The outcome file has no separate count.
 _BAD_KEY = {
