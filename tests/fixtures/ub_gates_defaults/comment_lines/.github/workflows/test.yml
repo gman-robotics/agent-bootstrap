@@ -1,0 +1,9 @@
+name: Test
+on: [push]
+jobs:
+  ub-gates:
+    runs-on: ubuntu-latest
+    steps:
+      # mutator-test-command: python -m unittest discover -s tests
+      - name: Run blocking ub-gates
+        uses: ./.github/actions/ub-gates

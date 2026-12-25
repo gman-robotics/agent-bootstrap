@@ -22,7 +22,7 @@ class UbGatesContainerTests(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("docker run", text)
         self.assertIn("--rm", text)
-        self.assertIn("rust:1.83", text)
+        self.assertIn("rust:1.90", text)
         self.assertIn("golang:1.26", text)
         self.assertIn("UB_GATES_IMAGE", text)
         self.assertIn(":ro", text)
@@ -82,7 +82,7 @@ class UbGatesContainerTests(unittest.TestCase):
             stdin = (record / "stdin").read_text(encoding="utf-8")
             recorded = argv + "\n" + stdin
             self.assertIn("--rm", recorded)
-            self.assertIn("rust:1.83", recorded)
+            self.assertIn("rust:1.90", recorded)
             self.assertIn(f"{work}:/work:ro", recorded)
             self.assertIn(f"{main_git}:{main_git}:ro", recorded)
             self.assertIn("UB_GATES_ADVISORY=0", recorded)
@@ -352,10 +352,10 @@ class UbGatesContainerTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             argv = (record / "argv").read_text(encoding="utf-8")
             self.assertIn("golang:1.26", argv)
-            self.assertNotIn("rust:1.83", argv)
+            self.assertNotIn("rust:1.90", argv)
 
 
-def _write_lock(work: Path, rust: str = "rust:1.83", go: str = "golang:1.26") -> None:
+def _write_lock(work: Path, rust: str = "rust:1.90", go: str = "golang:1.26") -> None:
     scripts = work / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "ub-tools.lock").write_text(f"rust_image={rust}\ngo_image={go}\n", encoding="utf-8")

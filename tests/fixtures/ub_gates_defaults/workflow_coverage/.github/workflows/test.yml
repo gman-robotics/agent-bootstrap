@@ -1,0 +1,10 @@
+name: Test
+on: [push]
+jobs:
+  ub-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run blocking ub-gates
+        uses: ./.github/actions/ub-gates
+        with:
+          coverage-command: coverage run -m unittest discover -s tests && mkdir -p target/coverage/python && coverage lcov -o target/coverage/python/lcov.info

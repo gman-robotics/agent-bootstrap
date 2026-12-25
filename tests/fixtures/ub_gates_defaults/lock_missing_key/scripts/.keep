@@ -1,0 +1,1 @@
+Keeps scripts/ present in the fixture while ub-tools.lock stays absent.
