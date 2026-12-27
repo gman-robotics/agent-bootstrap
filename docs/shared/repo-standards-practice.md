@@ -147,6 +147,20 @@ Scope notes:
 - `# noqa` and `# type: ignore` are per-line linter suppressions. They stay out of this check.
 - Do not install this check on `tmg-wiki`. That repo is exempt (linter only).
 
+### Ruff allowlist gate (GMA-773)
+
+`scripts/check_ruff_allowlist.py` applies the same exception rule to ruff. It reads `ignore`, `extend-ignore`, `per-file-ignores`, and `extend-per-file-ignores` from both `[tool.ruff]` and `[tool.ruff.lint]` in the root `pyproject.toml`. Each ignored rule code needs an unexpired `kind=lint`, `tool=ruff` exception in `allowlist-exceptions.json`; findings name the table that holds the key.
+
+The gate also fails (exit 1) on unmanaged ruff configs found by a walk of the root tree: any `ruff.toml` or `.ruff.toml` (also symlinks), any nested `pyproject.toml` with a `[tool.ruff]` table or invalid TOML, and any `[tool.ruff] extend` in the config file the gate reads. Move those settings into the root `pyproject.toml` `[tool.ruff.lint]`, or record an approved exception.
+
+Run the check from the repo root:
+
+```bash
+python3 scripts/check_ruff_allowlist.py
+```
+
+Options match the registry check: `--root`, `--registry`, `--today`, plus `--pyproject` to read another config file. Exit codes: `0` pass, `1` findings, `2` usage error.
+
 ## Principles (names only)
 
 See `skills/pstack-principles/SKILL.md`: **encode-lessons-in-structure**, **prove-it-works**, **sequence-verifiable-units**.
