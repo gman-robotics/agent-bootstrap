@@ -53,6 +53,13 @@ TRAILING_EFFORT_RE = re.compile(r"\s+(low|medium|high|xhigh|max)$")
 
 CHECK_ROUND_FAIL_EXIT = 3
 
+CLOSE_OUT_PHRASES = {
+    "cos-may-merge": "APPROVE — CoS may merge",
+    "hold-for-tom": "APPROVE — hold for Tom stamp",
+    "cos-gate-only": "APPROVE — CoS gate only; apply still blocked",
+}
+CLOSE_OUT_DEFAULT = "cos-may-merge"
+
 
 SEARCH_PAGE_LIMIT = 100
 
@@ -122,23 +129,28 @@ def parse_verdict(text: str) -> Verdict | None:
 def format_verdict(decision: str, sha: str, round_no: int, cap: int, model: str, *,
                    implementer_models: list[str] | None = None,
                    implementer_sessions: list[str] | None = None,
-                   review_session: str | None = None) -> str:
+                   review_session: str | None = None,
+                   close_out: str | None = None) -> str:
     if decision not in DECISIONS:
         raise ValueError(f"decision must be one of {DECISIONS}")
+    if decision == "REVISE" and close_out is not None:
+        raise ValueError("--close-out is only valid with APPROVE")
     line = f"Verdict: {decision} @{sha} (round {round_no}/{cap}, {model})"
     groups = (implementer_models, implementer_sessions, review_session)
-    if not any(groups):
-        return line
-    if not all(groups):
-        raise ValueError(
-            "--implementer-model, --implementer-session and --review-session must be given together"
+    if any(groups):
+        if not all(groups):
+            raise ValueError(
+                "--implementer-model, --implementer-session and --review-session must be given together"
+            )
+        line = (
+            f"{line}\n"
+            f"Implementer-Model: {', '.join(implementer_models)}\n"
+            f"Implementer-Session: {', '.join(implementer_sessions)}\n"
+            f"Review-Session: {review_session}"
         )
-    return (
-        f"{line}\n"
-        f"Implementer-Model: {', '.join(implementer_models)}\n"
-        f"Implementer-Session: {', '.join(implementer_sessions)}\n"
-        f"Review-Session: {review_session}"
-    )
+    if decision == "APPROVE":
+        line += f"\n\n{CLOSE_OUT_PHRASES[close_out or CLOSE_OUT_DEFAULT]}"
+    return line
 
 
 def same_sha(a: str, b: str) -> bool:
@@ -576,6 +588,50 @@ def lint_independence(policy: dict, text: str) -> list[str]:
     return [] if problem is None else [f"{problem[0]}: {problem[1]}"]
 
 
+def _is_near_miss(stripped: str) -> bool:
+    if not stripped.startswith("APPROVE"):
+        return False
+    return any(
+        fragment in stripped
+        for fragment in ("CoS may merge", "hold for Tom stamp", "apply still blocked")
+    )
+
+
+def _close_out_lines(text: str) -> tuple[list[str], list[str]]:
+    """(phrase lines, near-miss lines). Phrase lines are stripped; near-miss
+    lines keep the original line so the error can quote it."""
+    phrase_lines: list[str] = []
+    near_miss_lines: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped in CLOSE_OUT_PHRASES.values():
+            phrase_lines.append(stripped)
+        elif _is_near_miss(stripped):
+            near_miss_lines.append(line)
+    return phrase_lines, near_miss_lines
+
+
+def lint_close_out(text: str) -> list[str]:
+    """Empty when line 1 does not parse; lint_verdict owns that error.
+    A phrase line equals a locked phrase after strip(). A near-miss line
+    starts with APPROVE and contains a phrase fragment but is not exact."""
+    verdict = parse_verdict(text)
+    if verdict is None:
+        return []
+    phrase_lines, near_miss_lines = _close_out_lines(text)
+    if verdict.decision == "REVISE":
+        if phrase_lines or near_miss_lines:
+            return ["REVISE verdict must not contain an APPROVE close-out phrase"]
+        return []
+    if near_miss_lines:
+        return [f"close-out phrase is not exact: {near_miss_lines[0]}"]
+    if not phrase_lines:
+        return ["missing locked close-out phrase"]
+    if len(phrase_lines) > 1:
+        return ["more than one locked close-out phrase"]
+    return []
+
+
 def _run_gh_json(argv: list[str]) -> object:
     try:
         proc = subprocess.run(argv, check=True, capture_output=True, text=True)
@@ -914,6 +970,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                      help="implementer session id (repeatable); requires the other two flags")
     fmt.add_argument("--review-session", default=None,
                      help="fresh review session id; requires the other two flags")
+    fmt.add_argument("--close-out", choices=tuple(CLOSE_OUT_PHRASES), default=None,
+                     help="locked APPROVE close-out phrase (default cos-may-merge); invalid with REVISE")
     chk = sub.add_parser("check-round", help="may the next review round run?")
     chk.add_argument("--tier", required=True)
     chk.add_argument("--label", action="append", default=[])
@@ -1009,10 +1067,12 @@ def main(argv: list[str] | None = None) -> int:
                 implementer_models=args.implementer_model,
                 implementer_sessions=args.implementer_session,
                 review_session=args.review_session,
+                close_out=args.close_out,
             ))
             return 0
         if args.cmd == "lint-verdict":
-            errors = lint_verdict(policy, args.text) + lint_independence(policy, args.text)
+            errors = (lint_verdict(policy, args.text) + lint_independence(policy, args.text)
+                      + lint_close_out(args.text))
             for err in errors:
                 print(err, file=sys.stderr)
             return 1 if errors else 0

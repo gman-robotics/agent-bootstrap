@@ -73,6 +73,7 @@ python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1 \
   --implementer-model <implementer model id> \
   --implementer-session <implementer session id> \
   --review-session <fresh review session id>
+python3 scripts/review_policy.py format-verdict APPROVE <sha> 1 --tier T1 --close-out hold-for-tom
 python3 scripts/review_policy.py lint-verdict "Verdict: ..."
 ```
 
@@ -93,6 +94,46 @@ Merges: `merge_approver` reads the JSON. A must-fix blocks every merge. An
 APPROVE merges by `merge-approved-pr` (or `merge-greenfield-poc-no-ci`). A
 REVISE merges only when the PR is docs-only and the verdict used the last
 allowed round.
+
+## Locked close-out phrase
+
+An APPROVE verdict ends with one locked close-out phrase. The dash is U+2014
+EM DASH with one space on each side. `format-verdict --close-out` takes a
+short ASCII value and prints the phrase:
+
+| `--close-out` value | Printed phrase |
+| --- | --- |
+| `cos-may-merge` | `APPROVE — CoS may merge` |
+| `hold-for-tom` | `APPROVE — hold for Tom stamp` |
+| `cos-gate-only` | `APPROVE — CoS gate only; apply still blocked` |
+
+- APPROVE with no `--close-out` prints `APPROVE — CoS may merge`. The phrase
+  is the last line of the output, with one blank line before it.
+- REVISE prints no phrase. REVISE with `--close-out` exits 2 with
+  `review_policy: --close-out is only valid with APPROVE`. An unknown value
+  is an argparse error (exit 2).
+- The independence flags keep their rule: all three or none.
+
+`lint-verdict` checks the phrase after the line 1 and independence checks.
+A **phrase line** equals one locked phrase exactly after `strip()`. A
+**near-miss line** starts with `APPROVE` and contains `CoS may merge`,
+`hold for Tom stamp`, or `apply still blocked`, but is not a phrase line
+(for example an ASCII hyphen, or extra text after the phrase).
+
+| Verdict | Result |
+| --- | --- |
+| APPROVE, exactly one phrase line, no near-miss line | Pass. |
+| APPROVE, no phrase line, no near-miss line | `missing locked close-out phrase` |
+| APPROVE, a near-miss line | `close-out phrase is not exact: <line>` |
+| APPROVE, two or more phrase lines | `more than one locked close-out phrase` |
+| REVISE, a phrase line or near-miss line | `REVISE verdict must not contain an APPROVE close-out phrase` |
+| REVISE, no phrase line and no near-miss line | Pass. |
+| Line 1 does not parse | No phrase error; the line 1 error owns it. |
+
+Each failure exits 1 and prints the error to stderr. `check-round` does not
+check the phrase: an APPROVE verdict without the phrase still counts for the
+round cap. Old verdicts with extra text on the phrase line fail `lint-verdict`
+only.
 
 ## Caught-twice-to-CI rule
 

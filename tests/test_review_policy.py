@@ -40,7 +40,18 @@ def _run(*argv: str) -> tuple[int, str, str]:
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 
+def _run_raw(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = rp.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
 GOOD_LINE = f"Verdict: REVISE @aaaaaaa (round 1/2, {MODEL})"
+APPROVE_GOOD_LINE = f"Verdict: APPROVE @abcdef1 (round 1/2, {MODEL})"
+PHRASE_COS = "APPROVE — CoS may merge"
+PHRASE_HOLD = "APPROVE — hold for Tom stamp"
+PHRASE_GATE = "APPROVE — CoS gate only; apply still blocked"
 
 
 def _indep_lines(model: str = "qwen4-max", impl: str = "impl-1", review: str = "rev-1") -> str:
@@ -139,9 +150,12 @@ class CapTests(unittest.TestCase):
 
 class VerdictTests(unittest.TestCase):
     def test_round_trip(self) -> None:
-        line = rp.format_verdict("APPROVE", "cd704544", 1, 2, MODEL)
-        self.assertEqual(line, "Verdict: APPROVE @cd704544 (round 1/2, grok-4.7 high)")
-        self.assertEqual(rp.parse_verdict(line + "\n\nbody"), rp.Verdict("APPROVE", "cd704544", 1, 2, MODEL))
+        text = rp.format_verdict("APPROVE", "cd704544", 1, 2, MODEL)
+        self.assertEqual(
+            text,
+            "Verdict: APPROVE @cd704544 (round 1/2, grok-4.7 high)\n\nAPPROVE — CoS may merge",
+        )
+        self.assertEqual(rp.parse_verdict(text + "\n\nbody"), rp.Verdict("APPROVE", "cd704544", 1, 2, MODEL))
 
     def test_dex_lowercase_decision_normalizes_to_upper(self) -> None:
         parsed = rp.parse_verdict(DEX_PR63_R1_VERDICT)
@@ -279,7 +293,10 @@ class CliTests(unittest.TestCase):
 
     def test_format_and_lint(self) -> None:
         code, out, _ = _run("format-verdict", "APPROVE", "abcdef1", "1", "--tier", "T3")
-        self.assertEqual((code, out), (0, "Verdict: APPROVE @abcdef1 (round 1/4, grok-4.7 high)"))
+        self.assertEqual(
+            (code, out),
+            (0, f"Verdict: APPROVE @abcdef1 (round 1/4, grok-4.7 high)\n\n{PHRASE_COS}"),
+        )
         code, _, err = _run("lint-verdict", out)
         self.assertEqual(code, 1)
         self.assertIn("missing_independence_field", err)
@@ -321,7 +338,10 @@ class CliTests(unittest.TestCase):
 class VerdictIndependenceCliTests(unittest.TestCase):
     def test_format_verdict_without_flags_stays_one_line(self) -> None:
         code, out, err = _run("format-verdict", "APPROVE", "abcdef1", "1", "--tier", "T3")
-        self.assertEqual((code, out, err), (0, "Verdict: APPROVE @abcdef1 (round 1/4, grok-4.7 high)", ""))
+        self.assertEqual(
+            (code, out, err),
+            (0, f"Verdict: APPROVE @abcdef1 (round 1/4, grok-4.7 high)\n\n{PHRASE_COS}", ""),
+        )
 
     def test_lint_one_line_exits_1(self) -> None:
         _, out, _ = _run("format-verdict", "APPROVE", "abcdef1", "1", "--tier", "T3")
@@ -340,7 +360,8 @@ class VerdictIndependenceCliTests(unittest.TestCase):
             "Verdict: APPROVE @6dd1f00 (round 1/2, grok-4.7 high)\n"
             "Implementer-Model: qwen4-max\n"
             "Implementer-Session: bc-d173c600\n"
-            "Review-Session: 01a256bc-f493-7111-82eb-2835e7d9e66f"
+            "Review-Session: 01a256bc-f493-7111-82eb-2835e7d9e66f\n"
+            f"\n{PHRASE_COS}"
         )
         self.assertEqual((code, out, err), (0, expected, ""))
         self.assertEqual(_run("lint-verdict", out), (0, "", ""))
@@ -357,7 +378,8 @@ class VerdictIndependenceCliTests(unittest.TestCase):
             "Verdict: APPROVE @6dd1f00 (round 1/2, qwen4-max)\n"
             "Implementer-Model: grok-4.7\n"
             "Implementer-Session: impl-1\n"
-            "Review-Session: rev-1"
+            "Review-Session: rev-1\n"
+            f"\n{PHRASE_COS}"
         )
         self.assertEqual((code, out, err), (0, expected, ""))
         self.assertEqual(_run("lint-verdict", out), (0, "", ""))
@@ -374,7 +396,8 @@ class VerdictIndependenceCliTests(unittest.TestCase):
             "Verdict: APPROVE @6dd1f00 (round 1/2, openrouter/qwen4-max high)\n"
             "Implementer-Model: qwen4-max\n"
             "Implementer-Session: impl-1\n"
-            "Review-Session: rev-1"
+            "Review-Session: rev-1\n"
+            f"\n{PHRASE_COS}"
         )
         self.assertEqual((code, out, err), (0, expected, ""))
         code, _, err = _run("lint-verdict", out)
@@ -388,7 +411,7 @@ class VerdictIndependenceCliTests(unittest.TestCase):
         )
         self.assertEqual(
             (code, out, err),
-            (0, "Verdict: APPROVE @6dd1f00 (round 1/2, qwen4-max)", ""),
+            (0, f"Verdict: APPROVE @6dd1f00 (round 1/2, qwen4-max)\n\n{PHRASE_COS}", ""),
         )
 
     def test_format_bad_reviewer_model_exits_2(self) -> None:
@@ -457,6 +480,182 @@ class VerdictIndependenceCliTests(unittest.TestCase):
         for text, expected in cases:
             with self.subTest(expected=expected):
                 self.assertEqual(rp.lint_independence(POLICY, text), expected)
+
+
+class CloseOutPhraseFormatTests(unittest.TestCase):
+    INDEP_FLAGS = (
+        "--implementer-model", "qwen4-max",
+        "--implementer-session", "bc-d173c600",
+        "--review-session", "rev-close-out",
+    )
+
+    def _format(self, decision: str, *extra: str) -> tuple[int, str, str]:
+        return _run_raw("format-verdict", decision, "abcdef1", "1", "--tier", "T1", *extra)
+
+    def _approve_output(self, *extra: str) -> str:
+        code, out, err = self._format("APPROVE", *self.INDEP_FLAGS, *extra)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def test_approve_default_prints_locked_phrase_as_last_line(self) -> None:
+        self.assertEqual(
+            self._approve_output(),
+            "Verdict: APPROVE @abcdef1 (round 1/2, grok-4.7 high)\n"
+            "Implementer-Model: qwen4-max\n"
+            "Implementer-Session: bc-d173c600\n"
+            "Review-Session: rev-close-out\n"
+            f"\n{PHRASE_COS}\n",
+        )
+
+    def test_approve_close_out_values_print_exact_phrases(self) -> None:
+        cases = (
+            ("cos-may-merge", PHRASE_COS),
+            ("hold-for-tom", PHRASE_HOLD),
+            ("cos-gate-only", PHRASE_GATE),
+        )
+        for value, phrase in cases:
+            with self.subTest(value=value):
+                out = self._approve_output("--close-out", value)
+                self.assertEqual(out.splitlines()[-1], phrase)
+                self.assertTrue(out.endswith("\n\n" + phrase + "\n"))
+                self.assertEqual(phrase.encode("utf-8").split(b"APPROVE ")[1][:3], b"\xe2\x80\x94")
+
+    def test_approve_without_independence_flags_prints_blank_line_then_phrase(self) -> None:
+        code, out, err = self._format("APPROVE")
+        self.assertEqual(
+            (code, out, err),
+            (0, f"Verdict: APPROVE @abcdef1 (round 1/2, grok-4.7 high)\n\n{PHRASE_COS}\n", ""),
+        )
+
+    def test_revise_without_close_out_keeps_todays_output(self) -> None:
+        with_flags = (
+            "Verdict: REVISE @abcdef1 (round 1/2, grok-4.7 high)\n"
+            "Implementer-Model: qwen4-max\n"
+            "Implementer-Session: bc-d173c600\n"
+            "Review-Session: rev-close-out\n"
+        )
+        self.assertEqual(
+            self._format("REVISE", *self.INDEP_FLAGS), (0, with_flags, ""),
+        )
+        self.assertEqual(
+            self._format("REVISE"),
+            (0, "Verdict: REVISE @abcdef1 (round 1/2, grok-4.7 high)\n", ""),
+        )
+
+    def test_revise_with_close_out_exits_2_with_exact_error(self) -> None:
+        for value in ("cos-may-merge", "hold-for-tom", "cos-gate-only"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self._format("REVISE", "--close-out", value),
+                    (2, "", "review_policy: --close-out is only valid with APPROVE\n"),
+                )
+
+    def test_full_phrase_as_close_out_value_exits_2(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as ctx:
+                rp.main([
+                    "format-verdict", "APPROVE", "abcdef1", "1", "--tier", "T1",
+                    "--close-out", PHRASE_COS,
+                ])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertTrue(err.getvalue().startswith("usage:"))
+
+    def test_formatted_approve_outputs_pass_lint_verdict(self) -> None:
+        outputs = [self._approve_output()] + [
+            self._approve_output("--close-out", value)
+            for value in ("cos-may-merge", "hold-for-tom", "cos-gate-only")
+        ]
+        for text in outputs:
+            with self.subTest(phrase=text.splitlines()[-1]):
+                self.assertEqual(_run("lint-verdict", text), (0, "", ""))
+        code, out, err = self._format("APPROVE")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(_run("lint-verdict", out),
+                         (1, "", "missing_independence_field: implementer-model"))
+
+    def test_formatted_revise_output_passes_lint_verdict(self) -> None:
+        code, out, err = self._format("REVISE", *self.INDEP_FLAGS)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(_run("lint-verdict", out), (0, "", ""))
+
+
+class CloseOutPhraseLintTests(unittest.TestCase):
+    REVISE_TEXT = GOOD_LINE + "\n" + _indep_lines()
+
+    def _approve_text(self, *body_lines: str) -> str:
+        return APPROVE_GOOD_LINE + "\n" + _indep_lines() + "\n" + "\n".join(body_lines) + "\n"
+
+    def _lint(self, text: str) -> tuple[int, str, str]:
+        return _run("lint-verdict", text)
+
+    def test_approve_without_phrase_is_missing(self) -> None:
+        self.assertEqual(
+            self._lint(self._approve_text("Review looks good.")),
+            (1, "", "missing locked close-out phrase"),
+        )
+
+    def test_approve_with_two_identical_phrase_lines_fails(self) -> None:
+        self.assertEqual(
+            self._lint(self._approve_text(PHRASE_COS, PHRASE_COS)),
+            (1, "", "more than one locked close-out phrase"),
+        )
+
+    def test_approve_with_two_different_phrase_lines_fails(self) -> None:
+        self.assertEqual(
+            self._lint(self._approve_text(PHRASE_COS, PHRASE_HOLD)),
+            (1, "", "more than one locked close-out phrase"),
+        )
+
+    def test_approve_ascii_hyphen_is_not_exact(self) -> None:
+        line = "APPROVE - CoS may merge"
+        self.assertEqual(
+            self._lint(self._approve_text(line)),
+            (1, "", f"close-out phrase is not exact: {line}"),
+        )
+
+    def test_approve_extra_text_after_phrase_is_not_exact(self) -> None:
+        line = f"{PHRASE_COS} (at head abc1234)."
+        self.assertEqual(
+            self._lint(self._approve_text(line)),
+            (1, "", f"close-out phrase is not exact: {line}"),
+        )
+
+    def test_approve_phrase_with_surrounding_spaces_passes(self) -> None:
+        for line in (f"  {PHRASE_COS}", f"{PHRASE_HOLD}  ", f"  {PHRASE_GATE}  "):
+            with self.subTest(line=line):
+                self.assertEqual(self._lint(self._approve_text(line)), (0, "", ""))
+
+    def test_revise_with_locked_phrase_fails(self) -> None:
+        self.assertEqual(
+            self._lint(self.REVISE_TEXT + "\n" + PHRASE_COS + "\n"),
+            (1, "", "REVISE verdict must not contain an APPROVE close-out phrase"),
+        )
+
+    def test_revise_with_near_miss_line_fails(self) -> None:
+        self.assertEqual(
+            self._lint(self.REVISE_TEXT + "\nAPPROVE - CoS may merge\n"),
+            (1, "", "REVISE verdict must not contain an APPROVE close-out phrase"),
+        )
+
+    def test_unparsable_first_line_stays_first_line_error_only(self) -> None:
+        self.assertEqual(
+            self._lint("bad"),
+            (1, "", "first line is not 'Verdict: APPROVE|REVISE @sha (round N/cap, model)'"),
+        )
+
+    def test_prose_mention_of_phrase_is_not_a_phrase_line(self) -> None:
+        # A line that does not start with APPROVE is neither a phrase line nor
+        # a near-miss line, so the APPROVE verdict fails as missing.
+        text = self._approve_text(f"The rule says {PHRASE_COS} is the default.")
+        self.assertEqual(
+            self._lint(text), (1, "", "missing locked close-out phrase"),
+        )
+
+    def test_check_round_still_counts_approve_without_phrase(self) -> None:
+        code, out, err = _check_cli([_counted("aaaaaaa", 1, decision="APPROVE")])
+        self.assertEqual((code, out, err), (0, "ok round=2 cap=2", ""))
 
 
 class CliArgTests(unittest.TestCase):
