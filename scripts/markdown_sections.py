@@ -52,12 +52,15 @@ def _mask_line_comments(line: str, in_comment: bool) -> tuple[str, bool]:
     """Mask comment text with spaces; return the masked line and comment state."""
     parts: list[str] = []
     pos = 0
-    while True:
+    # Each step breaks or advances pos by at least one character, so
+    # len(line) steps always suffice; exhausting the range can only leave
+    # pos == len(line), where the trailing append would be empty anyway.
+    for _ in range(len(line)):
         if in_comment:
             close = line.find(_COMMENT_CLOSE, pos)
             if close == -1:
                 parts.append(_mask_comment_chars(line[pos:]))
-                return "".join(parts), True
+                break
             parts.append(_mask_comment_chars(line[pos : close + len(_COMMENT_CLOSE)]))
             pos = close + len(_COMMENT_CLOSE)
             in_comment = False
@@ -72,20 +75,24 @@ def _mask_line_comments(line: str, in_comment: bool) -> tuple[str, bool]:
             continue
         if open_at == -1:
             parts.append(line[pos:])
-            return "".join(parts), False
+            break
         parts.append(line[pos:open_at])
         parts.append(_mask_comment_chars(_COMMENT_OPEN))
         pos = open_at + len(_COMMENT_OPEN)
         in_comment = True
+    return "".join(parts), in_comment
 
 
 def is_indented_code(line: str) -> bool:
     """4+ spaces of indent after optional blockquote markers, on non-blank text."""
     rest = line
-    while rest.lstrip().startswith(">"):
-        rest = rest.lstrip()[1:]
-        if rest.startswith(" "):
-            rest = rest[1:]
+    # Each marker strip consumes at least one character, so len(line)
+    # iterations strip every marker; later iterations are no-ops.
+    for _ in range(len(line)):
+        if rest.lstrip().startswith(">"):
+            rest = rest.lstrip()[1:]
+            if rest.startswith(" "):
+                rest = rest[1:]
     return bool(rest.startswith("    ") and rest.strip())
 
 

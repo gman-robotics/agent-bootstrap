@@ -181,6 +181,45 @@ class MaskingRuleTests(unittest.TestCase):
         self.assertEqual(pairs(section), [(1, lines[1].text), (2, "   "), (3, "- Local build runtime: N/A (no build step)")])
 
 
+class MaskLoopBoundTests(unittest.TestCase):
+    """Every scan step consumes at least one character, so a bound of
+    len(line) + 1 iterations always finishes the scan on valid input.
+    These cases pin the iteration counts that kill bound mutations."""
+
+    def test_many_alternating_spans_and_comments_on_one_line(self) -> None:
+        line = "`x` <!--y--> " * 20 + "tail"
+        expected = ("`x` " + " " * 8 + " ") * 20 + "tail"
+        self.assertEqual(md._mask_line_comments(line, False), (expected, False))
+        self.assertEqual(md.scan(line)[0].text, expected)
+
+    def test_many_back_to_back_comments_on_one_line(self) -> None:
+        line = "<!--a-->" * 40
+        self.assertEqual(md._mask_line_comments(line, False), (" " * len(line), False))
+
+    def test_close_at_end_of_line_then_final_scan_step(self) -> None:
+        line = "`s` " + "<!--c-->" * 15
+        expected = "`s` " + " " * (len(line) - 4)
+        self.assertEqual(md._mask_line_comments(line, False), (expected, False))
+
+    def test_comment_open_at_end_of_line_uses_last_allowed_step(self) -> None:
+        line = "`s` " * 10 + "<!--"
+        expected = "`s` " * 10 + " " * 4
+        self.assertEqual(md._mask_line_comments(line, False), (expected, True))
+
+    def test_single_unmatched_backtick_exhausts_step_bound(self) -> None:
+        self.assertEqual(md._mask_line_comments("`", False), ("`", False))
+        self.assertEqual(md._mask_line_comments("", False), ("", False))
+        self.assertEqual(md._mask_line_comments("", True), ("", True))
+        self.assertEqual(md.scan("`")[0].text, "`")
+
+    def test_bare_backticks_need_one_step_per_character(self) -> None:
+        for length in (2, 5, 40):
+            with self.subTest(length=length):
+                line = "`" * length
+                self.assertEqual(md._mask_line_comments(line, False), (line, False))
+                self.assertEqual(md.scan(line)[0].text, line)
+
+
 class SectionRuleTests(unittest.TestCase):
     def test_section_and_range_empty_when_heading_at_eof(self) -> None:
         lines = md.scan("## Verification evidence")
@@ -337,6 +376,18 @@ class IsIndentedCodeTests(unittest.TestCase):
         for line, expected in cases:
             with self.subTest(line=line):
                 self.assertEqual(md.is_indented_code(line), expected)
+
+    def test_many_blockquote_markers_before_indented_text(self) -> None:
+        self.assertEqual(md.is_indented_code(">" * 60 + "     code"), True)
+        self.assertEqual(md.is_indented_code(">" * 60 + "    four"), False)
+        self.assertEqual(md.is_indented_code(">" * 60), False)
+        self.assertEqual(md.is_indented_code("> > >     code"), True)
+
+    def test_marker_strip_bound_matches_line_length(self) -> None:
+        self.assertEqual(md.is_indented_code(">" * 60 + " "), False)
+        self.assertEqual(md.is_indented_code(">" * 200 + "     code"), True)
+        self.assertEqual(md.is_indented_code("> " * 60 + "    code"), True)
+        self.assertEqual(md.is_indented_code("> " * 60 + "   code"), False)
 
 
 class CodeSpanAfterTextTests(unittest.TestCase):
