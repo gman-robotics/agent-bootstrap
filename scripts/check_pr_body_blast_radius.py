@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Blocking PR body blast-radius section check (GMA-509)."""
+"""Blocking PR body blast-radius section check (GMA-509).
+
+Section, comment, and fence parsing lives in scripts/markdown_sections.py
+(GMA-774). The result mapping is locked: section_range() returning None is
+MISSING; a range whose content is blank after comment masking and
+unchecked-box removal is EMPTY. Fenced and indented lines stay content.
+"""
 
 from __future__ import annotations
 
@@ -7,8 +13,14 @@ import os
 import re
 import sys
 
+try:
+    from scripts import markdown_sections as md
+except ModuleNotFoundError as err:  # run as `python3 scripts/check_pr_body_blast_radius.py`
+    if err.name != "scripts":
+        raise
+    import markdown_sections as md
+
 _HEADING = "## blast radius"
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _UNCHECKED_BOX = re.compile(r"^\s*[-*]\s*\[ \]")
 
 MISSING = "Missing `## Blast radius` section (hub template, GMA-509)"
@@ -19,27 +31,16 @@ EMPTY = (
 
 
 def section_text(body: str) -> str | None:
-    """Return the body of the first `## Blast radius` section, or None if absent."""
-    lines = body.splitlines()
-    start: int | None = None
-    for index, line in enumerate(lines):
-        if line.strip().lower() == _HEADING:
-            start = index
-            break
-    if start is None:
+    """Masked content of the first visible `## Blast radius` section, or None."""
+    lines = md.section_range(md.scan(body), _HEADING)
+    if lines is None:
         return None
-    end = len(lines)
-    for index in range(start + 1, len(lines)):
-        if lines[index].startswith("## ") or lines[index].startswith("# "):
-            end = index
-            break
-    return "\n".join(lines[start + 1 : end])
+    return "\n".join(line.text for line in lines)
 
 
 def meaningful(text: str) -> str:
-    """Drop HTML comments and unchecked boxes; return the remaining text."""
-    without_comments = _COMMENT.sub("", text)
-    kept = [line for line in without_comments.splitlines() if not _UNCHECKED_BOX.match(line)]
+    """Drop unchecked boxes from comment-masked text; return the remaining text."""
+    kept = [line for line in text.splitlines() if not _UNCHECKED_BOX.match(line)]
     return "\n".join(kept).strip()
 
 

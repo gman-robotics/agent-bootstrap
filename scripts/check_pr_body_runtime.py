@@ -4,6 +4,9 @@
 Requires `Local test runtime:` and `Local build runtime:` lines inside
 `## Verification evidence`, flags regressions over the policy percentage or a
 repo budget. Numbers are self-reported; CI verifies the proof, not the clock.
+
+Section, comment, and fence parsing lives in scripts/markdown_sections.py
+(GMA-774); behavior changes B1-B6 are listed in that module's fixture suite.
 """
 
 from __future__ import annotations
@@ -15,6 +18,13 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from scripts import markdown_sections as md
+except ModuleNotFoundError as err:  # run as `python3 scripts/check_pr_body_runtime.py`
+    if err.name != "scripts":
+        raise
+    import markdown_sections as md
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUDGET_FILE = REPO_ROOT / "docs" / "shared" / "policy" / "runtime-budget.json"
 DEFAULT_POLICY = {
@@ -23,9 +33,6 @@ DEFAULT_POLICY = {
 }
 
 _HEADING = "## verification evidence"
-_COMMENT_CLOSED = re.compile(r"<!--[\s\S]*?-->")
-_COMMENT_UNCLOSED = re.compile(r"<!--[\s\S]*$")
-_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _RUNTIME_LINE = re.compile(r"^\s*(?:[-*]\s+)?Local (test|build) runtime:\s*(.+)$", re.IGNORECASE)
 _VALUE = re.compile(
     r"^(\d+(?:\.\d+)?)s\s*\(baseline\s*(\d+(?:\.\d+)?)s\s*on\s+main\s+([0-9a-f]{7,40})\)$"
@@ -35,70 +42,21 @@ _NA_VALUE = re.compile(r"^N/A \((docs-only|no build step)\)$")
 _KINDS = ("test", "build")
 
 
-def _mask_html_comments(raw: str) -> str:
-    """Blank out HTML comments, keeping newlines so line numbers stay aligned.
-
-    An unclosed <!-- hides through end of string.
-    """
-
-    def blank(match: re.Match[str]) -> str:
-        return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
-
-    without_closed = _COMMENT_CLOSED.sub(blank, raw)
-    return _COMMENT_UNCLOSED.sub(blank, without_closed)
-
-
-def _is_indented_code_line(line: str) -> bool:
-    """Markdown indented code block (4+ spaces after optional blockquote markers)."""
-    rest = line
-    while rest.lstrip().startswith(">"):
-        rest = rest.lstrip()[1:]
-        if rest.startswith(" "):
-            rest = rest[1:]
-    return bool(rest.startswith("    ") and rest.strip())
-
-
-def _visible_lines(body: str) -> list[tuple[int, str]]:
-    """Index each line outside fences and HTML comments, with comment text removed."""
-    visible: list[tuple[int, str]] = []
-    fence: str | None = None
-    for index, shown in enumerate(_mask_html_comments(body).splitlines()):
-        marker = _FENCE.match(shown)
-        if fence is None:
-            if marker:
-                fence = marker.group(1)[0]
-                continue
-            visible.append((index, shown))
-        elif marker and marker.group(1)[0] == fence:
-            fence = None
-    return visible
-
-
 def section_text(body: str) -> list[tuple[int, str]] | None:
     """Visible lines of the first `## Verification evidence` section, or None if absent.
 
-    Comment and fence state comes from the full-body parse in `_visible_lines`,
+    Comment and fence state comes from the full-body scan in the shared helper,
     so a `<!--` on the heading line itself still hides the lines after it.
     """
-    visible = _visible_lines(body)
-    start: int | None = None
-    for index, shown in visible:
-        if shown.strip().lower() == _HEADING:
-            start = index
-            break
-    if start is None:
+    section = md.section(md.scan(body), _HEADING)
+    if section is None:
         return None
-    end = len(body.splitlines())
-    for index, shown in visible:
-        if index > start and (shown.startswith("## ") or shown.startswith("# ")):
-            end = index
-            break
-    return [(index, shown) for index, shown in visible if start < index < end]
+    return [(line.index, line.text) for line in section]
 
 
 def countable_lines(visible: list[tuple[int, str]]) -> list[str]:
-    """Drop indented code blocks from already-masked, fence-filtered lines."""
-    return [shown for _, shown in visible if not _is_indented_code_line(shown)]
+    """Drop indented code lines from already-masked, fence-filtered lines."""
+    return [shown for _, shown in visible if not md.is_indented_code(shown)]
 
 
 def runtime_values(visible: list[tuple[int, str]]) -> dict[str, list[str]]:
