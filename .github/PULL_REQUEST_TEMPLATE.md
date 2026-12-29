@@ -39,4 +39,20 @@ Gates:
 - [ ] Tests or verify skill run recorded above
 - [ ] PR body matches `standards-<repo>` when that skill exists in this repo
 
+## Process fields
+
+<!-- GMA-783 advisory process fields (scripts/pr_body_fields.py). Report-only: warnings never fail the job. Fill Plan-doc and Lesson on every new PR. -->
+
+Plan-doc:
+<!-- Linear document URL: https://linear.app/<org>/document/<slug> — the plan must exist before the first commit -->
+
+Lesson:
+<!-- A lesson link (https URL with a path) or `none: <reason>` with a real reason -->
+
+<!-- Round and decision fields. Each example line below holds only the value. To use a line, copy it outside this comment and replace the placeholders: N/cap with the current review round and the tier cap; <org>, <KEY-N>, and <id> with your Linear values.
+Review-round: N/cap
+Cap+1: https://linear.app/<org>/issue/<KEY-N>#comment-<id>
+Tom-decision: https://linear.app/<org>/issue/<KEY-N>#comment-<id>
+Review-round tells CI when to check Cap+1. Cap+1 is required when the round is over the cap; the Linear CoS note must be on this PR's Linear ticket. Tom-decision needs one distinct Linear comment link for each distinct card id cited in the body; it may be on another ticket. -->
+
 <!-- Canonical source: docs/shared/hub-pull-request-template.md — edit there first, then copy to this file. -->

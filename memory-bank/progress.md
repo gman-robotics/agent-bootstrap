@@ -1,5 +1,9 @@
 # Progress: Multi-Agent Skills Hub
 
+## 2026-12-29 — GMA-783 advisory PR body process fields (committed on branch, not merged)
+
+GMA-783, including the review round 1 fixes (3 blockers and 10 should-fix items), is committed on `bo/gma-783-pr-body-fields` (base origin/main `60311738`, first commit `e503d7b3`) and is not merged. Verification after the review fixes: the python3.13 full suite ran 1293 tests; the 54 failures and 2 errors are identical to the origin/main baseline on this host; real-sample replay has 40 records. Earlier implementation and mutation-round logs: `memory-bank/archive/progress-2026-12-29-gma-783-mutation-rounds.md`.
+
 ## 2026-12-23 — GMA-766 Defbits greenfield bootstrap playbook (implementer turn)
 
 **Task**: Branch `rook/gma-766-defbits-playbook` from origin/main `0c414d07`, plan Rev 2. Added `docs/shared/defbits-greenfield-bootstrap-playbook.md` (Phase A Day-0 skeleton + Phase 1-3 starter kit copy list incl. external gman-robotics/re-crm-poc@e2583c72:scripts/check_doc_code_drift.py and the crapper `--use-existing-coverage` rule; Phase B one-module calibration loop with hard never-on-main invariant and comment-to-gate table; Phase C one-file-per-gap-item with schema-only READMEs and non-overlapping number ranges; Phase D 150-line cap insertions + deletions with runnable CI snippet, advisory default / opt-in strict for auto-tier; Phase E guardrails + Wren post-merge handoff). Added `tests/test_defbits_playbook.py` (stdlib unittest: required phrases, local `docs/shared/`+`scripts/` path existence, external `<org>/<repo>@<sha>:<path>` citation format, zero-PII/no-secret value scan with one negative test per rule). Pointer sections in `docs/shared/repo-standards-practice.md` and `docs/README.md`. Changes left uncommitted per task; not merged.

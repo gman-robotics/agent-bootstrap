@@ -183,3 +183,9 @@ python3 scripts/review_policy.py approver review-cap-plus-one
 
 Advisory only. `scripts/advisory_pr_body_format.py` warns when the PR
 `Tier:` value is not a policy tier. It never fails the job.
+
+The same advisory check also reads the GMA-783 process fields
+(`Plan-doc:`, `Lesson:`, `Cap+1:`, `Tom-decision:`) from the PR body; see
+"Process fields in the PR body (GMA-783)" in
+`docs/shared/repo-standards-practice.md`. When the body states a round
+over the cap, `Cap+1:` must link the Linear CoS note on the PR's ticket.

@@ -1,11 +1,26 @@
 #!/usr/bin/env python3
-"""Report-only PR body format check (GMA-410). Emits GitHub ::warning lines; never fails the job."""
+"""Report-only PR body format check (GMA-410, GMA-783). Emits GitHub ::warning lines; never fails the job.
+
+With --replay FILE, replays the GMA-783 process fields over saved PR records
+(scripts/pr_body_replay.py); any non-empty argument list goes to the replay
+parser, so a bad flag prints an error line and exits 0. With no arguments,
+checks PR_BODY or stdin.
+"""
 
 from __future__ import annotations
 
 import os
 import re
 import sys
+
+try:
+    from scripts import pr_body_fields
+    from scripts import pr_body_replay
+except ModuleNotFoundError as err:  # run as `python3 scripts/advisory_pr_body_format.py`
+    if err.name != "scripts":
+        raise
+    import pr_body_fields
+    import pr_body_replay
 
 REQUIRED_LINES = ("Tier:", "Models:", "Linear:", "Summary:", "Gates:")
 LINEAR_OK = re.compile(r"Linear:\s*(https://linear\.app/|N\/A\b)", re.I)
@@ -49,10 +64,14 @@ def check_body(body: str) -> list[str]:
         warnings.append(
             "Missing pstack (Poteto) principles cited section (hub template)"
         )
+    warnings.extend(f.rule for f in pr_body_fields.check_fields(body))
     return warnings
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args:
+        return pr_body_replay.main(args)
     body = os.environ.get("PR_BODY", "")
     if not body and not sys.stdin.isatty():
         body = sys.stdin.read()
