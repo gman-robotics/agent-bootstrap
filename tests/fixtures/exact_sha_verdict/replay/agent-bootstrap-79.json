@@ -1,0 +1,238 @@
+{
+  "repo": "agent-bootstrap",
+  "pr": 79,
+  "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8110320231,
+      "created_at": "2026-12-27T02:57:51Z",
+      "body": "Verdict: APPROVE @3c77b700b1a11056114f13ce17a3d4425ca9e47c (round 2/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: d7ffccc9-8e32-4ec5-a613-ec0d1b9b753f, 68877fd9-b25c-41f5-851f-8c7bc8ab0e14, 24a35933-7483-4c36-8d47-a7cba46bd344\nReview-Session: 9d2e3f31-2f0f-428c-9241-cfb20f4b8bf9"
+    },
+    {
+      "id": 8111194080,
+      "created_at": "2026-12-27T03:49:31Z",
+      "body": "Verdict: APPROVE @38a80d9c04f3610454983b13845d61583f0f6d43 (round 3/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: d7ffccc9-8e32-4ec5-a613-ec0d1b9b753f, 68877fd9-b25c-41f5-851f-8c7bc8ab0e14, 24a35933-7483-4c36-8d47-a7cba46bd344, 16096659-80d9-4727-b9d3-a54add7877f7, 300123ef-bcd6-49e2-a66c-e3bfb67e0ce0\nReview-Session: 5743209e-fa6d-45dc-8a6f-28670019fca3"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "box-tools-container",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724724301,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052090955/job/160945296051"
+    },
+    {
+      "name": "verify-hub",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724724301,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052090955/job/160945295970"
+    },
+    {
+      "name": "ub-gates",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724724301,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052090955/job/160945295906"
+    },
+    {
+      "name": "pr-body-format-advisory",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724724301,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052090955/job/160945295885"
+    },
+    {
+      "name": "box-tools-shellcheck",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724724301,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052090955/job/160945295809"
+    },
+    {
+      "name": "unittest-and-live-gate",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724724301,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052090955/job/160945295653"
+    },
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140724706274,
+      "details_url": "https://cursor.com/agents/bc-ec69f879-538f-4be1-8771-156118555709"
+    },
+    {
+      "name": "pr-body-format-advisory",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "skipped",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724711482,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052086673/job/160945282943"
+    },
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140724706274,
+      "details_url": "https://cursor.com/agents/bc-f88183dd-973a-475e-ab10-a2bf289b71de"
+    },
+    {
+      "name": "box-tools-shellcheck",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724711482,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052086673/job/160945281966"
+    },
+    {
+      "name": "verify-hub",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724711482,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052086673/job/160945281936"
+    },
+    {
+      "name": "ub-gates",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724711482,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052086673/job/160945281740"
+    },
+    {
+      "name": "box-tools-container",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724711482,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052086673/job/160945281719"
+    },
+    {
+      "name": "unittest-and-live-gate",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140724711482,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52052086673/job/160945281488"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52052090955,
+      "check_suite_id": 140724724301,
+      "path": ".github/workflows/test.yml",
+      "event": "pull_request",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "created_at": "2026-12-27T03:41:54Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52052086673,
+      "check_suite_id": 140724711482,
+      "path": ".github/workflows/test.yml",
+      "event": "push",
+      "head_sha": "38a80d9c04f3610454983b13845d61583f0f6d43",
+      "created_at": "2026-12-27T03:41:51Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "scripts/check_pr_body_blast_radius.py",
+    "scripts/check_pr_body_runtime.py",
+    "scripts/markdown_sections.py",
+    "tests/fixtures/markdown_sections/expected.json",
+    "tests/fixtures/markdown_sections/f01_fenced_headings.md",
+    "tests/fixtures/markdown_sections/f02_fenced_heading_before.md",
+    "tests/fixtures/markdown_sections/f03_heading_comment_closed_later.md",
+    "tests/fixtures/markdown_sections/f04_heading_comment_unclosed.md",
+    "tests/fixtures/markdown_sections/f05_heading_comment_same_line.md",
+    "tests/fixtures/markdown_sections/f06_heading_inside_comment.md",
+    "tests/fixtures/markdown_sections/f07_nested_comment_text.md",
+    "tests/fixtures/markdown_sections/f08_unclosed_comment.md",
+    "tests/fixtures/markdown_sections/f09_comment_opener_inside_fence.md",
+    "tests/fixtures/markdown_sections/f10_fence_inside_comment.md",
+    "tests/fixtures/markdown_sections/f11_comment_inside_code_span.md",
+    "tests/fixtures/markdown_sections/f12_blockquote_four_spaces.md",
+    "tests/fixtures/markdown_sections/f13_blockquote_five_spaces.md",
+    "tests/fixtures/markdown_sections/f14_quoted_heading.md",
+    "tests/fixtures/markdown_sections/f15_indented_runtime_lines.md",
+    "tests/fixtures/markdown_sections/f16_backtick_and_tilde_fences.md",
+    "tests/fixtures/markdown_sections/f17_mixed_fence_characters.md",
+    "tests/fixtures/markdown_sections/f18_four_backtick_fence.md",
+    "tests/fixtures/markdown_sections/f19_longer_closing_fence.md",
+    "tests/fixtures/markdown_sections/f20_closing_fence_with_info.md",
+    "tests/fixtures/markdown_sections/f21_fence_indent_levels.md",
+    "tests/fixtures/markdown_sections/f22_unclosed_fence.md",
+    "tests/fixtures/markdown_sections/f24_uppercase_heading_trailing_spaces.md",
+    "tests/fixtures/markdown_sections/f25_two_matching_headings.md",
+    "tests/fixtures/markdown_sections/f26_section_end_headings.md",
+    "tests/fixtures/markdown_sections/f26b_sub_heading_does_not_end.md",
+    "tests/fixtures/markdown_sections/f27_heading_indent.md",
+    "tests/fixtures/markdown_sections/f28a_blast_heading_in_fence.md",
+    "tests/fixtures/markdown_sections/f28b_blast_content_unclosed_comment.md",
+    "tests/fixtures/markdown_sections/f30_fence_inside_blockquote.md",
+    "tests/fixtures/markdown_sections/f31_tab_indented_fence.md",
+    "tests/fixtures/markdown_sections/f32_unmatched_backtick_before_comment.md",
+    "tests/fixtures/markdown_sections/f33_blast_fenced_and_indented_content.md",
+    "tests/fixtures/markdown_sections/f33b_blast_indented_content.md",
+    "tests/fixtures/markdown_sections/f34_blast_hash_inside_fence.md",
+    "tests/fixtures/markdown_sections/f35_blast_empty_section.md",
+    "tests/fixtures/markdown_sections/f36_closer_trailing_spaces_and_indent.md",
+    "tests/fixtures/markdown_sections/f37_blast_heading_closed_comment.md",
+    "tests/fixtures/markdown_sections/f38_blast_heading_inside_comment.md",
+    "tests/fixtures/markdown_sections/f39_blast_fenced_heading_before.md",
+    "tests/fixtures/markdown_sections/f40_backtick_in_info_string.md",
+    "tests/fixtures/markdown_sections/f41_blast_heading_comment_unclosed.md",
+    "tests/fixtures/markdown_sections/f42_blast_heading_comment_closed_later.md",
+    "tests/fixtures/markdown_sections/f43_blast_indented_heading.md",
+    "tests/fixtures/markdown_sections/f44_blast_heading_in_closed_comment.md",
+    "tests/fixtures/markdown_sections/f45_blast_commented_heading_before.md",
+    "tests/fixtures/markdown_sections/f46_blast_closed_comment_only_content.md",
+    "tests/fixtures/markdown_sections/f47_tab_indented_closing_fence.md",
+    "tests/fixtures/markdown_sections/f48_span_after_text.md",
+    "tests/fixtures/markdown_sections/f49_blast_span_after_text.md",
+    "tests/fixtures/markdown_sections/f50_span_after_text_unmatched.md",
+    "tests/fixtures/markdown_sections/f51_span_after_text_real_comment.md",
+    "tests/fixtures/markdown_sections/f52_fence_opener_comment_info_runtime.md",
+    "tests/fixtures/markdown_sections/f53_fence_opener_comment_info_blast.md",
+    "tests/fixtures/markdown_sections/f54_fence_opener_comment_close_after_runtime.md",
+    "tests/fixtures/markdown_sections/f55_fence_opener_comment_close_after_blast.md",
+    "tests/fixtures/markdown_sections/f56_tilde_opener_comment_info_runtime.md",
+    "tests/fixtures/markdown_sections/f57_tilde_opener_comment_info_blast.md",
+    "tests/fixtures/markdown_sections/f58_comment_contains_fence_with_comment_info.md",
+    "tests/fixtures/markdown_sections/f59_blast_heading_in_unclosed_comment.md",
+    "tests/test_check_pr_body_blast_radius.py",
+    "tests/test_check_pr_body_runtime.py",
+    "tests/test_markdown_sections.py"
+  ],
+  "path_filters": []
+}

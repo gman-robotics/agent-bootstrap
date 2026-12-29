@@ -1,0 +1,116 @@
+{
+  "repo": "re-crm-poc",
+  "pr": 101,
+  "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8109083686,
+      "created_at": "2026-12-27T01:50:55Z",
+      "body": "Verdict: APPROVE @68e43e3ff44e740962c34159cda76226743db267 (round 2/2, grok-4.7)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 3d74dc12-7646-4e73-b9ff-cd94cecc197c\nReview-Session: f38eef05-913f-4b43-92c3-538439303981"
+    },
+    {
+      "id": 8109197860,
+      "created_at": "2026-12-27T01:57:32Z",
+      "body": "Verdict: APPROVE @d285a41e4d61997976d8978ad84fae459542141f (round 3/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 04d8c6d2-8f93-45f9-892b-3e578b167555\nReview-Session: c823f045-393b-4348-920d-688ab94473e9"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "verify-re-crm (fakes only)",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140691805074,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52040600025/job/160908170775"
+    },
+    {
+      "name": "doc-code-drift",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140691805074,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52040600025/job/160908170772"
+    },
+    {
+      "name": "lint-and-typecheck",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140691805074,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52040600025/job/160908170702"
+    },
+    {
+      "name": "pytest (fakes only)",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140691805074,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52040600025/job/160908170380"
+    },
+    {
+      "name": "pr-body",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140691804930,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52040599984/job/160908170287"
+    },
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140691788461,
+      "details_url": "https://cursor.com/agents/bc-7344fd76-53d8-4316-b67f-799aaea6f98d"
+    },
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140691788461,
+      "details_url": "https://cursor.com/agents/bc-4caf58c2-522a-44bd-aa4b-26a6ffedeac7"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52040599984,
+      "check_suite_id": 140691804930,
+      "path": ".github/workflows/pr-body.yml",
+      "event": "pull_request",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "created_at": "2026-12-27T01:52:00Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52040600025,
+      "check_suite_id": 140691805074,
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_sha": "d285a41e4d61997976d8978ad84fae459542141f",
+      "created_at": "2026-12-27T01:52:00Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "docs/runbook-google-reconnect.md",
+    "skills/re-crm-calendar-brief/SKILL.md",
+    "skills/re-crm-inbox-triage/SKILL.md",
+    "src/gws_tools.py",
+    "src/mcp_server.py",
+    "tests/test_calendar_step.py",
+    "tests/test_gws_tools.py",
+    "tests/test_mcp_tool_names.py"
+  ],
+  "path_filters": []
+}

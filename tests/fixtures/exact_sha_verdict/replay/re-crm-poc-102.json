@@ -1,0 +1,105 @@
+{
+  "repo": "re-crm-poc",
+  "pr": 102,
+  "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8110457265,
+      "created_at": "2026-12-27T03:05:54Z",
+      "body": "Verdict: APPROVE @d0e97cf6e2c581c3808547cc8940c64b4c22475f (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: c08b5311-5d0b-4486-8759-97d40e39f42e, 9e21c8eb-331d-4daa-b952-007612562f4f, 2ecab934-572e-4d98-8e36-2852cc5f4eb7, ff28519d-37f8-4904-9c98-df9ff4a51635\nReview-Session: ad9d228d-e2d7-41e4-8cd4-f80fd4e9702d"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140713823868,
+      "details_url": "https://cursor.com/agents/bc-e3934dda-a3e9-4688-aa27-d2cc420caa3a"
+    },
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140713823868,
+      "details_url": "https://cursor.com/agents/bc-51c1f8f3-d672-419f-844c-9b851cc42f0f"
+    },
+    {
+      "name": "doc-code-drift",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140713933131,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52048308184/job/160933057422"
+    },
+    {
+      "name": "verify-re-crm (fakes only)",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140713933131,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52048308184/job/160933057412"
+    },
+    {
+      "name": "pytest (fakes only)",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140713933131,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52048308184/job/160933057384"
+    },
+    {
+      "name": "lint-and-typecheck",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140713933131,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52048308184/job/160933057121"
+    },
+    {
+      "name": "pr-body",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140713933035,
+      "details_url": "https://github.com/gman-robotics/re-crm-poc/actions/runs/52048308155/job/160933056832"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52048308155,
+      "check_suite_id": 140713933035,
+      "path": ".github/workflows/pr-body.yml",
+      "event": "pull_request",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "created_at": "2026-12-27T03:05:39Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52048308184,
+      "check_suite_id": 140713933131,
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_sha": "d0e97cf6e2c581c3808547cc8940c64b4c22475f",
+      "created_at": "2026-12-27T03:05:39Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "scripts/check_ruff_allowlist.py",
+    "tests/test_check_ruff_allowlist.py"
+  ],
+  "path_filters": []
+}

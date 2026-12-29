@@ -1,0 +1,47 @@
+name: Exact-SHA verdict
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  actions: read
+
+jobs:
+  exact-sha-verdict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.12"
+
+      - name: Collect snapshot (report-only)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/collect_exact_sha_snapshot.py \
+            --repo "${{ github.repository }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --out exact-sha-snapshot.json \
+            --sanitize \
+            || echo "::warning title=Exact-SHA verdict::snapshot collection failed for head ${PR_HEAD_SHA}; verdict not evaluated"
+
+      - name: Evaluate exact-SHA verdict (report-only)
+        run: |
+          if [ -f exact-sha-snapshot.json ]; then
+            python3 scripts/exact_sha_verdict.py exact-sha-snapshot.json \
+              || echo "::warning title=Exact-SHA verdict::evaluator failed; report-only job continues"
+          else
+            echo "::warning title=Exact-SHA verdict::no snapshot collected; verdict not evaluated"
+          fi

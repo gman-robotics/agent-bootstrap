@@ -1,0 +1,124 @@
+{
+  "repo": "gville",
+  "pr": 110,
+  "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8114522633,
+      "created_at": "2026-12-27T07:08:41Z",
+      "body": "Verdict: APPROVE @54dbe24c44bb769c1b72dceb7b350fda83aa60a9 (round 2/2, grok-4.7 high)\nImplementer-Model: qwen4-max, qwen4-max, qwen4-max\nImplementer-Session: 2ead3b5f-ea5c-4784-89f8-62c18a9c78b4, 521537a3-98d6-4711-ae18-f6e573b1391b, 61ca3ff2-3ae4-4f7d-9b33-e40a0ebafa70\nReview-Session: 709bb265-fbbe-49e7-8d59-6f0a78c407b6"
+    },
+    {
+      "id": 8123601394,
+      "created_at": "2026-12-27T15:17:55Z",
+      "body": "Verdict: APPROVE @858e32aad95386e0bfde37c4d3815d3efa228677 (round 2/2, grok-4.7 high)\nImplementer-Model: qwen4-max, qwen4-max, qwen4-max\nImplementer-Session: 2ead3b5f-ea5c-4784-89f8-62c18a9c78b4, 521537a3-98d6-4711-ae18-f6e573b1391b, 61ca3ff2-3ae4-4f7d-9b33-e40a0ebafa70\nReview-Session: fb36ac60-9a16-4770-abab-b4cb01f4eb53"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "pr-body",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140940177727,
+      "details_url": "https://github.com/gman-robotics/gville/actions/runs/52128282315/job/161188854256"
+    },
+    {
+      "name": "api-typecheck",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140940177588,
+      "details_url": "https://github.com/gman-robotics/gville/actions/runs/52128282265/job/161188853677"
+    },
+    {
+      "name": "test",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140940177588,
+      "details_url": "https://github.com/gman-robotics/gville/actions/runs/52128282265/job/161188853658"
+    },
+    {
+      "name": "guardrails",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140940177588,
+      "details_url": "https://github.com/gman-robotics/gville/actions/runs/52128282265/job/161188853351"
+    },
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140940152787,
+      "details_url": "https://cursor.com/agents/bc-80e00f91-3cc5-454a-ad45-f166795a867f"
+    },
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140940152787,
+      "details_url": "https://cursor.com/agents/bc-dac238d4-c322-45c8-8054-0a9623900ca1"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52128282315,
+      "check_suite_id": 140940177727,
+      "path": ".github/workflows/pr-body.yml",
+      "event": "pull_request",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "created_at": "2026-12-27T15:12:42Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52128282265,
+      "check_suite_id": 140940177588,
+      "path": ".github/workflows/bun-ci.yml",
+      "event": "pull_request",
+      "head_sha": "858e32aad95386e0bfde37c4d3815d3efa228677",
+      "created_at": "2026-12-27T15:12:41Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "src/assets/cabin/cabin-bath.jpg",
+    "src/assets/cabin/cabin-bedroom-loft.jpg",
+    "src/assets/cabin/cabin-bedroom.jpg",
+    "src/assets/cabin/cabin-deck-grill.jpg",
+    "src/assets/cabin/cabin-front.jpg",
+    "src/assets/cabin/cabin-great-room-kitchen.jpg",
+    "src/assets/cabin/cabin-great-room.jpg",
+    "src/assets/cabin/cabin-kitchen.jpg",
+    "src/assets/cabin/cabin-parking.jpg",
+    "src/assets/cabin/cabin-porch.jpg",
+    "src/assets/cabin/cabin-trees-deck.jpg",
+    "src/lib/cabin-image-metadata.test.ts",
+    "src/lib/cabin-splash.test.ts",
+    "src/lib/cabin-splash.ts",
+    "src/pages/cabin/index.astro",
+    "tests/test_cabin_image_metadata.py"
+  ],
+  "path_filters": [
+    {
+      "workflow_path": ".github/workflows/phase2-template-render.yml",
+      "paths": [
+        "infra/phase2/**",
+        ".github/workflows/phase2-template-render.yml"
+      ],
+      "paths_ignore": []
+    }
+  ]
+}

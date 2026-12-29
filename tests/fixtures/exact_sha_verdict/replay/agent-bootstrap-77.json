@@ -1,0 +1,169 @@
+{
+  "repo": "agent-bootstrap",
+  "pr": 77,
+  "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8109146899,
+      "created_at": "2026-12-27T01:54:34Z",
+      "body": "Verdict: APPROVE @5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59 (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: dec7eca7-bde3-4fee-a232-e0fa14695b92, 821357c4-ebb8-40b6-abb5-6f5665cab0e9, 06a2bbdb-7700-411f-839e-3c844cb58ef9\nReview-Session: d17853f7-a043-4fef-bb9c-add51d5a590d"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140692076347,
+      "details_url": "https://cursor.com/agents/bc-5578a5d5-5bd5-4b0a-8e43-d1bfc46914cb"
+    },
+    {
+      "name": "pr-body-format-advisory",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692436087,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040819490/job/160908871082"
+    },
+    {
+      "name": "verify-hub",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692436087,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040819490/job/160908871022"
+    },
+    {
+      "name": "ub-gates",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692436087,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040819490/job/160908870977"
+    },
+    {
+      "name": "box-tools-container",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692436087,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040819490/job/160908870963"
+    },
+    {
+      "name": "box-tools-shellcheck",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692436087,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040819490/job/160908870922"
+    },
+    {
+      "name": "unittest-and-live-gate",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692436087,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040819490/job/160908870650"
+    },
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140692076347,
+      "details_url": "https://cursor.com/agents/bc-c398d012-223a-4486-932f-0bc7cb8a45f2"
+    },
+    {
+      "name": "pr-body-format-advisory",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "skipped",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692080258,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040695908/job/160908478208"
+    },
+    {
+      "name": "ub-gates",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692080258,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040695908/job/160908476592"
+    },
+    {
+      "name": "box-tools-shellcheck",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692080258,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040695908/job/160908476404"
+    },
+    {
+      "name": "unittest-and-live-gate",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692080258,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040695908/job/160908476329"
+    },
+    {
+      "name": "box-tools-container",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692080258,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040695908/job/160908476274"
+    },
+    {
+      "name": "verify-hub",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140692080258,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52040695908/job/160908476048"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52040819490,
+      "check_suite_id": 140692436087,
+      "path": ".github/workflows/test.yml",
+      "event": "pull_request",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "created_at": "2026-12-27T01:54:10Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52040695908,
+      "check_suite_id": 140692080258,
+      "path": ".github/workflows/test.yml",
+      "event": "push",
+      "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
+      "created_at": "2026-12-27T01:52:56Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "docs/shared/review-autonomy-policy.md",
+    "scripts/review_policy.py",
+    "tests/test_review_policy.py"
+  ],
+  "path_filters": []
+}
