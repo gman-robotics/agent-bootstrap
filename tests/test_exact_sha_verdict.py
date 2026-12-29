@@ -139,11 +139,33 @@ def workflow_run(run_id: int = 1001, suite: int = 101,
 def actions_check(name: str = "unit", suite: int = 101, status: str = "completed",
                   conclusion: str = "success", check_id: int | None = 10,
                   started_at: str | None = "2026-12-27T04:59:30Z",
-                  run_id: int = 1001) -> dict:
+                  run_id: int = 1001, run_attempt: int | None = None) -> dict:
     return {"name": name, "head_sha": HEAD, "status": status, "conclusion": conclusion,
             "app_slug": "github-actions", "check_suite_id": suite,
             "details_url": f"https://github.com/o/r/actions/runs/{run_id}/job/1",
-            "id": check_id, "started_at": started_at}
+            "id": check_id, "started_at": started_at, "run_attempt": run_attempt}
+
+
+def raw_check(check_id: int = 10, name: str = "unit", conclusion: str = "success",
+              run_id: int = 1001, suite: int = 101, status: str = "completed") -> dict:
+    return {"id": check_id, "name": name, "head_sha": HEAD, "status": status,
+            "conclusion": conclusion, "app": {"slug": "github-actions"},
+            "check_suite": {"id": suite},
+            "details_url": f"https://github.com/o/r/actions/runs/{run_id}/job/{check_id}"}
+
+
+def raw_run(run_id: int = 1001, suite: int = 101, event: str = "pull_request",
+            status: str = "completed", conclusion: str = "success",
+            run_attempt: int = 1) -> dict:
+    return {"id": run_id, "check_suite_id": suite, "path": ".github/workflows/ci.yml",
+            "event": event, "head_sha": HEAD, "created_at": "2026-12-27T04:59:00Z",
+            "status": status, "conclusion": conclusion, "run_attempt": run_attempt}
+
+
+def job_row(job_id: int, run_attempt: int, name: str = "unit",
+            run_id: int = 1001) -> dict:
+    return {"id": job_id, "name": name, "run_attempt": run_attempt,
+            "check_run_url": f"https://api.github.com/repos/o/r/check-runs/{job_id}"}
 
 
 class ReplayTests(IsolatedSummaryTestCase):
@@ -308,6 +330,70 @@ class PlantedVerdictTests(IsolatedSummaryTestCase):
         self.assertIsNone(report["verdict"])
         self.assertTrue(any("malformed" in e for e in report["a_errors"]))
 
+    def test_newer_lowercase_verdict_planted_fixture(self):
+        report = planted_report("newer-lowercase-verdict")
+        self.assertEqual(report["a"], "fail")
+        self.assertEqual(report["b"], "fail")
+        self.assertEqual(report["result"], "fail")
+        self.assertIsNone(report["verdict"])
+        self.assertTrue(any("malformed" in e for e in report["a_errors"]),
+                        report["a_errors"])
+
+    def test_case_variant_prefix_is_a_verdict_candidate(self):
+        for prefix in ("Verdict:", "verdict:", "VERDICT:", "vErDiCt:"):
+            with self.subTest(prefix=prefix):
+                snap = base_snapshot(comments=[
+                    comment(1, verdict_body(HEAD)),
+                    comment(2, f"{prefix} REVISE @{OTHER[:3]}",
+                            "2026-12-27T06:00:00Z"),
+                ])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["a"], "fail")
+                self.assertEqual(report["b"], "fail")
+                self.assertEqual(report["result"], "fail")
+                self.assertIsNone(report["verdict"])
+                self.assertTrue(any("malformed" in e for e in report["a_errors"]),
+                                report["a_errors"])
+
+    def test_lowercase_prefix_without_whitespace_is_a_candidate(self):
+        snap = base_snapshot(comments=[
+            comment(1, verdict_body(HEAD)),
+            comment(2, "verdict:REVISE", "2026-12-27T06:00:00Z"),
+        ])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["a"], "fail")
+        self.assertEqual(report["result"], "fail")
+        self.assertIsNone(report["verdict"])
+        self.assertTrue(any("malformed" in e for e in report["a_errors"]))
+
+    def test_collector_to_evaluator_lowercase_verdict_fails(self):
+        raw = [{"id": 1, "created_at": "2026-12-27T05:00:00Z",
+                "body": verdict_body(HEAD), "user": {"login": "ThomasGinter"}},
+               {"id": 2, "created_at": "2026-12-27T06:00:00Z",
+                "body": f"verdict: REVISE @{HEAD[:3]}\nextra prose",
+                "user": {"login": "ThomasGinter"}}]
+        snap = base_snapshot(comments=collector._comment_rows(raw, sanitize=True))
+        self.assertTrue(snap["comments"][1]["body"].startswith("verdict:"))
+        report = esv.evaluate(snap)
+        self.assertEqual(report["a"], "fail")
+        self.assertEqual(report["b"], "fail")
+        self.assertEqual(report["result"], "fail")
+        self.assertIsNone(report["verdict"])
+
+    def test_custom_policy_verdict_authors_allowlist(self):
+        policy = rp.load_policy()
+        policy["review"]["verdict_authors"] = ["ReviewBot"]
+        snap = base_snapshot(comments=[comment(1, verdict_body(HEAD),
+                                               author="reviewbot")])
+        report = esv.evaluate(snap, policy=policy)
+        self.assertEqual(report["a"], "pass")
+        self.assertEqual(report["result"], "pass")
+        snap = base_snapshot(comments=[comment(1, verdict_body(HEAD))])
+        report = esv.evaluate(snap, policy=policy)
+        self.assertEqual(report["a"], "fail")
+        self.assertTrue(any("ThomasGinter" in e and "review.verdict_authors" in e
+                            for e in report["a_errors"]), report["a_errors"])
+
     def test_unlisted_verdict_author_fails_a(self):
         snap = base_snapshot(comments=[
             comment(1, verdict_body(HEAD)),
@@ -442,18 +528,21 @@ class PlantedCheckTests(IsolatedSummaryTestCase):
     def test_check_on_other_sha_is_not_kept(self):
         snap = base_snapshot(
             check_runs=[actions_check(),
-                        {"name": "unit", "head_sha": OTHER, "status": "completed",
+                        {"name": "unit-other-sha", "head_sha": OTHER, "status": "completed",
                          "conclusion": "failure", "app_slug": "github-actions",
-                         "check_suite_id": 101, "details_url": ""}],
+                         "check_suite_id": 102, "id": 99, "run_attempt": 1,
+                         "details_url": "https://github.com/o/r/actions/runs/1002/job/99"}],
             workflow_runs=[workflow_run(),
-                           {"id": 1001, "check_suite_id": 101, "path": ".github/workflows/ci.yml",
+                           {"id": 1002, "check_suite_id": 102, "path": ".github/workflows/ci.yml",
                             "event": "pull_request", "head_sha": OTHER,
                             "created_at": "2026-12-27T04:59:00Z",
                             "status": "completed", "conclusion": "failure"}],
         )
         report = esv.evaluate(snap)
         self.assertEqual(report["c"], "pass")
-        self.assertEqual([c["head_sha"] for c in report["checks"]["kept"]], [HEAD])
+        kept = report["checks"]["kept"]
+        self.assertEqual([c["name"] for c in kept], ["unit"])
+        self.assertEqual([c["head_sha"] for c in kept], [HEAD])
 
     def test_non_actions_check_is_not_kept(self):
         snap = base_snapshot(
@@ -547,38 +636,116 @@ class PlantedCheckTests(IsolatedSummaryTestCase):
 class LatestAttemptTests(IsolatedSummaryTestCase):
     def test_rerun_attempt_replaces_earlier_failure(self):
         snap = base_snapshot(
-            check_runs=[actions_check(conclusion="failure", check_id=10),
-                        actions_check(check_id=20)],
-            workflow_runs=[workflow_run()])
+            check_runs=[actions_check(conclusion="failure", check_id=10, run_attempt=1),
+                        actions_check(check_id=20, run_attempt=2)],
+            workflow_runs=[workflow_run(run_attempt=2)])
         report = esv.evaluate(snap)
         self.assertEqual(len(report["checks"]["kept"]), 1)
         self.assertEqual(report["checks"]["kept"][0]["id"], 20)
         self.assertEqual(report["c"], "pass")
         self.assertEqual(report["result"], "pass")
 
+    def test_later_attempt_listed_first_wins(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(check_id=20, run_attempt=2),
+                        actions_check(conclusion="failure", check_id=10, run_attempt=1)],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 1)
+        self.assertEqual(report["checks"]["kept"][0]["id"], 20)
+        self.assertEqual(report["c"], "pass")
+
+    def test_later_failure_replaces_earlier_success_and_fails_c(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure", check_id=20, run_attempt=2),
+                        actions_check(check_id=10, run_attempt=1)],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 1)
+        self.assertEqual(report["checks"]["kept"][0]["id"], 20)
+        self.assertEqual(report["c"], "fail")
+        self.assertEqual(report["result"], "fail")
+
     def test_queued_rerun_with_null_started_at_wins(self):
         snap = base_snapshot(
-            check_runs=[actions_check(conclusion="failure", check_id=10),
+            check_runs=[actions_check(conclusion="failure", check_id=10, run_attempt=1),
                         actions_check(status="queued", conclusion=None, check_id=20,
-                                      started_at=None)],
-            workflow_runs=[workflow_run()])
+                                      started_at=None, run_attempt=2)],
+            workflow_runs=[workflow_run(run_attempt=2)])
         report = esv.evaluate(snap)
         self.assertEqual(len(report["checks"]["kept"]), 1)
         self.assertEqual(report["checks"]["kept"][0]["id"], 20)
         self.assertEqual(report["c"], "pending")
 
-    def test_started_at_orders_attempts_without_ids(self):
+    def test_id_less_queued_check_with_null_started_at_is_kept(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure", check_id=10, run_attempt=1),
+                        actions_check(status="queued", conclusion=None, check_id=None,
+                                      started_at=None)],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "fail")
+
+    def test_started_at_alone_keeps_both_checks(self):
         snap = base_snapshot(
             check_runs=[
                 actions_check(conclusion="failure", check_id=None,
                               started_at="2026-12-27T04:59:30Z"),
                 actions_check(check_id=None, started_at="2026-12-27T05:10:00Z"),
             ],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "fail")
+
+    def test_missing_run_attempt_keeps_whole_group(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure", check_id=10, run_attempt=1),
+                        actions_check(check_id=20)],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "fail")
+
+    def test_invalid_run_attempt_values_keep_whole_group(self):
+        for attempt in (0, -1, "2", None):
+            with self.subTest(run_attempt=attempt):
+                snap = base_snapshot(
+                    check_runs=[actions_check(conclusion="failure", check_id=10,
+                                              run_attempt=1),
+                                actions_check(check_id=20, run_attempt=attempt)],
+                    workflow_runs=[workflow_run(run_attempt=2)])
+                report = esv.evaluate(snap)
+                self.assertEqual(len(report["checks"]["kept"]), 2)
+                self.assertEqual(report["c"], "fail")
+
+    def test_two_jobs_same_name_in_attempt_one_are_both_kept(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure", check_id=10, run_attempt=1),
+                        actions_check(check_id=20, run_attempt=1)],
             workflow_runs=[workflow_run()])
         report = esv.evaluate(snap)
-        self.assertEqual(len(report["checks"]["kept"]), 1)
-        self.assertEqual(report["checks"]["kept"][0]["started_at"], "2026-12-27T05:10:00Z")
-        self.assertEqual(report["c"], "pass")
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "fail")
+
+    def test_two_jobs_same_name_in_rerun_attempt_are_both_kept(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure", check_id=30, run_attempt=2),
+                        actions_check(check_id=40, run_attempt=2)],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "fail")
+
+    def test_highest_attempt_without_highest_id_keeps_whole_group(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure", check_id=10, run_attempt=2),
+                        actions_check(check_id=20, run_attempt=1)],
+            workflow_runs=[workflow_run(run_attempt=2)])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "fail")
 
     def test_unordered_duplicate_checks_are_all_kept(self):
         snap = base_snapshot(
@@ -660,7 +827,7 @@ class RunLevelCheckTests(IsolatedSummaryTestCase):
                 self.assertTrue(any(conclusion in w and "failing (c)" in w
                                     for w in report["warnings"]), report["warnings"])
 
-    def test_bad_run_conclusion_with_green_kept_checks_lets_checks_decide(self):
+    def test_skipped_run_lets_checks_decide_and_failed_run_fails_c(self):
         snap = base_snapshot(check_runs=[actions_check()],
                              workflow_runs=[workflow_run(conclusion="skipped")])
         report = esv.evaluate(snap)
@@ -710,9 +877,11 @@ class RunLevelCheckTests(IsolatedSummaryTestCase):
 
     def test_excluded_pending_runs_do_not_make_report_pending(self):
         excluded = [
-            dict(workflow_run(status="queued", conclusion=None), event="push"),
-            dict(workflow_run(status="queued", conclusion=None), head_sha=OTHER),
-            workflow_run(status="queued", conclusion=None,
+            workflow_run(run_id=1002, suite=102, status="queued", conclusion=None,
+                         event="push"),
+            dict(workflow_run(run_id=1003, suite=103, status="queued",
+                              conclusion=None), head_sha=OTHER),
+            workflow_run(run_id=1004, suite=104, status="queued", conclusion=None,
                          path=".github/workflows/exact-sha-verdict.yml"),
         ]
         for run in excluded:
@@ -756,7 +925,7 @@ class RunLevelCheckTests(IsolatedSummaryTestCase):
         self.assertEqual(report["c"], "fail")
         self.assertEqual(report["result"], "fail")
 
-    def test_run_conclusion_failure_with_green_check_warns_not_fails(self):
+    def test_failed_run_fails_c_and_skipped_run_lets_checks_decide(self):
         snap = base_snapshot(check_runs=[actions_check()],
                              workflow_runs=[workflow_run(conclusion="failure")])
         report = esv.evaluate(snap)
@@ -816,7 +985,7 @@ class RunLevelHelperTests(IsolatedSummaryTestCase):
         self.assertIn("failing (c)", esv._bad_run_warning(workflow_run(conclusion="neutral")))
         self.assertIn("failing (c)", esv._bad_run_warning(workflow_run(conclusion=None)))
 
-    def test_covered_run_status_bad_conclusions_let_checks_decide(self):
+    def test_covered_run_status_only_skipped_lets_checks_decide(self):
         self.assertEqual(esv._covered_run_status(workflow_run()), (None, None))
         status, warning = esv._covered_run_status(workflow_run(conclusion="skipped"))
         self.assertIsNone(status)
@@ -952,12 +1121,14 @@ class CliTests(IsolatedSummaryTestCase):
             with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(sentinel)}):
                 probe = unittest.TestCase()
                 isolate_step_summary(probe)
-                isolated = Path(os.environ["GITHUB_STEP_SUMMARY"])
-                self.assertNotEqual(isolated, sentinel)
-                code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
-                self.assertEqual(code, 0)
-                self.assertIn("result: pass", isolated.read_text(encoding="utf-8"))
-                probe.doCleanups()
+                try:
+                    isolated = Path(os.environ["GITHUB_STEP_SUMMARY"])
+                    self.assertNotEqual(isolated, sentinel)
+                    code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
+                    self.assertEqual(code, 0)
+                    self.assertIn("result: pass", isolated.read_text(encoding="utf-8"))
+                finally:
+                    probe.doCleanups()
                 self.assertEqual(os.environ["GITHUB_STEP_SUMMARY"], str(sentinel))
                 self.assertFalse(sentinel.exists())
 
@@ -1219,9 +1390,21 @@ class WorkflowFileTests(IsolatedSummaryTestCase):
         self.assertIn("GITHUB_EVENT_PATH", collect_block)
 
 
+SELF_PATCH_PATHS = [
+    "scripts/exact_sha_verdict.py",
+    "scripts/collect_exact_sha_snapshot.py",
+    "scripts/review_policy.py",
+    "docs/shared/policy/review-autonomy.json",
+    ".github/workflows/exact-sha-verdict.yml",
+]
+
+
 class SelfPatchTests(IsolatedSummaryTestCase):
+    def test_self_patch_file_list_is_pinned(self):
+        self.assertEqual(list(esv.SELF_PATCH_FILES), SELF_PATCH_PATHS)
+
     def test_self_patch_fails_report(self):
-        for path in esv.SELF_PATCH_FILES:
+        for path in SELF_PATCH_PATHS:
             for source in ("pr_head", None):
                 with self.subTest(path=path, checker_source=source):
                     snap = base_snapshot(changed_files=[path])
@@ -1320,6 +1503,20 @@ class CollectorSanitizeTests(IsolatedSummaryTestCase):
         clean = collector.sanitize_comment(comment)
         self.assertEqual(clean["body"], "\n".join(body.splitlines()[:4]))
         self.assertEqual(rp.lint_independence(rp.load_policy(), clean["body"]), [])
+
+    def test_sanitize_keeps_lowercase_verdict_line(self):
+        body = verdict_body(HEAD).replace("Verdict:", "verdict:", 1) + "\ntrailing prose"
+        row = {"id": 8, "created_at": "2026-12-27T05:00:00Z", "body": body,
+               "user": {"login": "ThomasGinter"}}
+        clean = collector.sanitize_comment(row)
+        self.assertEqual(clean["body"], "\n".join(body.splitlines()[:4]))
+        self.assertTrue(clean["body"].startswith("verdict:"))
+
+    def test_sanitize_keeps_mixed_case_prefix_without_whitespace(self):
+        row = {"id": 9, "created_at": "2026-12-27T05:00:00Z",
+               "body": "vErDiCt:REVISE\ntrailing prose"}
+        clean = collector.sanitize_comment(row)
+        self.assertEqual(clean["body"], "vErDiCt:REVISE")
 
     def test_sanitize_keeps_first_matching_label_case_insensitive(self):
         body = (
@@ -1513,6 +1710,30 @@ class CollectorYamlParserTests(IsolatedSummaryTestCase):
         filt = collector.parse_path_filters(text)
         self.assertEqual(filt["paths"], ["src/**"])
 
+    def test_hash_inside_double_quotes_is_not_a_comment(self):
+        text = ("on:\n"
+                "  pull_request:\n"
+                "    paths:\n"
+                '      - "a #b/**" # note\n')
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt["paths"], ["a #b/**"])
+
+    def test_hash_without_leading_whitespace_is_not_a_comment(self):
+        text = ("on:\n"
+                "  pull_request:\n"
+                "    paths:\n"
+                "      - docs/**#frag\n")
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt["paths"], ["docs/**#frag"])
+
+    def test_apostrophe_inside_plain_scalar_does_not_start_a_quote(self):
+        text = ("on:\n"
+                "  pull_request:\n"
+                "    paths:\n"
+                "      - docs/it's/** # note\n")
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt["paths"], ["docs/it's/**"])
+
     def test_inline_comment_after_on_key(self):
         text = ("on: # note\n"
                 "  pull_request:\n"
@@ -1621,7 +1842,13 @@ class CollectorHelperTests(IsolatedSummaryTestCase):
 
 
 class CollectorRowFieldTests(IsolatedSummaryTestCase):
-    def fake_runner(self, calls: list) -> object:
+    def fake_runner(self, calls: list, runs: list | None = None,
+                    checks: list | None = None, jobs: list | None = None,
+                    later_runs: list | None = None) -> object:
+        runs = [] if runs is None else runs
+        checks = [] if checks is None else checks
+        state = {"checks_read": False}
+
         def runner(argv):
             target = argv[4]
             calls.append(target)
@@ -1630,10 +1857,15 @@ class CollectorRowFieldTests(IsolatedSummaryTestCase):
             if target.startswith("repos/o/r/issues/7/comments"):
                 return [{"id": 1, "created_at": "t", "body": "Verdict: x",
                          "user": {"login": "ThomasGinter"}}]
+            if "/jobs" in target:
+                return {"jobs": [] if jobs is None else jobs}
             if "/actions/runs" in target:
-                return {"workflow_runs": []}
+                if state["checks_read"] and later_runs is not None:
+                    return {"workflow_runs": later_runs}
+                return {"workflow_runs": runs}
             if "/check-runs" in target:
-                return {"check_runs": []}
+                state["checks_read"] = True
+                return {"check_runs": checks}
             if target.startswith("repos/o/r/pulls/7/files"):
                 return []
             if target.startswith("repos/o/r/contents/"):
@@ -1659,6 +1891,9 @@ class CollectorRowFieldTests(IsolatedSummaryTestCase):
         rows = collector._check_run_rows([{"name": "unit"}])
         self.assertIsNone(rows[0]["id"])
         self.assertIsNone(rows[0]["started_at"])
+        self.assertIsNone(rows[0]["run_attempt"])
+        rows = collector._check_run_rows([{"name": "unit", "run_attempt": 2}])
+        self.assertEqual(rows[0]["run_attempt"], 2)
 
     def test_workflow_run_rows_store_run_attempt(self):
         rows = collector._workflow_run_rows([{"id": 5, "run_attempt": 2}])
@@ -1701,11 +1936,37 @@ class CollectorRowFieldTests(IsolatedSummaryTestCase):
         self.assertIn("scripts/old_checker.py", snap["changed_files"])
         self.assertIn("src/app.py", snap["changed_files"])
 
+    def test_collector_rename_away_from_checker_path_fails_report(self):
+        comments = [{"id": 1, "created_at": "2026-12-27T05:00:00Z",
+                     "body": verdict_body(HEAD), "user": {"login": "ThomasGinter"}}]
+
+        def runner(argv):
+            target = argv[4]
+            if target.startswith("repos/o/r/pulls/7/files"):
+                return [{"filename": "docs/renamed-verdict-check.py",
+                         "previous_filename": "scripts/exact_sha_verdict.py"}]
+            if target.startswith("repos/o/r/issues/7/comments"):
+                return comments
+            if "/actions/runs" in target:
+                return {"workflow_runs": [raw_run()]}
+            if "/check-runs" in target:
+                return {"check_runs": [raw_check()]}
+            return self.fake_runner([])(argv)
+
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertIn("docs/renamed-verdict-check.py", snap["changed_files"])
+        self.assertIn("scripts/exact_sha_verdict.py", snap["changed_files"])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["result"], "fail")
+        self.assertTrue(any("scripts/exact_sha_verdict.py" in w
+                            and "PR changes the checker itself" in w
+                            for w in report["warnings"]), report["warnings"])
+
     def test_collector_help_shows_single_percent_d(self):
         with self.assertRaises(SystemExit):
             with captured_output() as (out, err):
                 collector.main(["--help"])
-        text = out.getvalue()
+        text = " ".join(out.getvalue().split())
         self.assertIn("%d is replaced", text)
         self.assertNotIn("%%d", text)
         self.assertNotIn("%", collector.__doc__)
@@ -2027,6 +2288,174 @@ class EvaluateShapeTests(IsolatedSummaryTestCase):
         before = copy.deepcopy(snap)
         esv.evaluate(snap)
         self.assertEqual(snap, before)
+
+
+class CollectorReadOrderTests(IsolatedSummaryTestCase):
+    fake_runner = CollectorRowFieldTests.fake_runner
+
+    def run_calls(self, calls: list) -> list[str]:
+        return [t for t in calls if "/actions/runs" in t and "/jobs" not in t]
+
+    def test_run_created_between_reads_is_refreshed_and_c_passes(self):
+        calls = []
+        runner = self.fake_runner(calls, checks=[raw_check()],
+                                  later_runs=[raw_run()])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 2)
+        self.assertEqual([r["id"] for r in snap["workflow_runs"]], [1001])
+        # fake_runner's verdict body is malformed; gate a needs a valid one.
+        snap["comments"] = [comment(1, verdict_body(HEAD))]
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "pass")
+        self.assertEqual(report["result"], "pass")
+
+    def test_no_refresh_when_all_checks_join(self):
+        calls = []
+        runner = self.fake_runner(calls, runs=[raw_run()], checks=[raw_check()],
+                                  later_runs=[raw_run()])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 1)
+        self.assertEqual(esv.evaluate(snap)["c"], "pass")
+
+    def test_still_unjoinable_after_one_refresh_fails_c(self):
+        calls = []
+        runner = self.fake_runner(calls, checks=[raw_check()], later_runs=[])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 2)
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "fail")
+        self.assertTrue(any("cannot be joined" in w for w in report["warnings"]),
+                        report["warnings"])
+
+    def test_empty_first_run_list_refreshes_once(self):
+        calls = []
+        runner = self.fake_runner(calls, checks=[raw_check()],
+                                  later_runs=[raw_run()])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 2)
+        self.assertEqual(esv.evaluate(snap)["c"], "pass")
+
+    def test_refresh_prefers_refreshed_rows_and_keeps_missing_earlier_runs(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(run_id=1002, suite=102)],
+            checks=[raw_check()],
+            later_runs=[raw_run(status="in_progress", conclusion=None)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 2)
+        rows = {r["id"]: r for r in snap["workflow_runs"]}
+        self.assertEqual(set(rows), {1001, 1002})
+        self.assertEqual(rows[1001]["status"], "in_progress")
+        self.assertIsNone(rows[1001]["conclusion"])
+        self.assertEqual(rows[1002]["status"], "completed")
+
+    def test_excluded_non_actions_and_other_sha_checks_do_not_refresh(self):
+        reporter = dict(raw_check(check_id=11, name="exact-sha-verdict", suite=999,
+                                  run_id=9999), conclusion="failure")
+        cursor = dict(raw_check(check_id=12, name="Cursor Approval Agent: Approver",
+                                suite=998, run_id=9998),
+                      app={"slug": "cursor"}, conclusion="failure")
+        external = dict(raw_check(check_id=13, name="external-lint", suite=997,
+                                  run_id=9997),
+                        app={"slug": "some-app"}, conclusion="failure")
+        other_sha = dict(raw_check(check_id=14, name="unit", suite=996, run_id=9996),
+                         head_sha=OTHER, conclusion="failure")
+        calls = []
+        runner = self.fake_runner(calls, runs=[raw_run()],
+                                  checks=[raw_check(), reporter, cursor, external,
+                                          other_sha],
+                                  later_runs=[raw_run()])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 1)
+        self.assertEqual(esv.evaluate(snap)["c"], "pass")
+
+    def test_refresh_api_failure_propagates(self):
+        base = self.fake_runner([], checks=[raw_check()])
+        state = {"runs_read": 0}
+
+        def runner(argv):
+            if "/actions/runs" in argv[4]:
+                state["runs_read"] += 1
+                if state["runs_read"] > 1:
+                    raise collector.CollectError("api down")
+            return base(argv)
+
+        with self.assertRaises(collector.CollectError):
+            collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(state["runs_read"], 2)
+
+
+class CollectorRunAttemptTests(IsolatedSummaryTestCase):
+    fake_runner = CollectorRowFieldTests.fake_runner
+
+    def jobs_calls(self, calls: list) -> list[str]:
+        return [t for t in calls if "/jobs" in t]
+
+    def test_jobs_run_attempt_attached_by_check_id(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(run_attempt=2)],
+            checks=[raw_check(10, conclusion="failure"), raw_check(20)],
+            jobs=[job_row(10, 1), job_row(20, 2)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(self.jobs_calls(calls),
+                         ["repos/o/r/actions/runs/1001/jobs?filter=all"
+                          "&per_page=100&page=1"])
+        self.assertEqual([c["run_attempt"] for c in snap["check_runs"]], [1, 2])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 1)
+        self.assertEqual(report["checks"]["kept"][0]["id"], 20)
+        self.assertEqual(report["c"], "pass")
+
+    def test_jobs_run_attempt_attached_by_check_run_url(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(run_attempt=2)],
+            checks=[raw_check(10, conclusion="failure"), raw_check(20)],
+            jobs=[{"name": "unit", "run_attempt": 1,
+                   "check_run_url": "https://api.github.com/repos/o/r/check-runs/10"},
+                  {"name": "unit", "run_attempt": 2,
+                   "check_run_url": "https://api.github.com/repos/o/r/check-runs/20"}])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual([c["run_attempt"] for c in snap["check_runs"]], [1, 2])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 1)
+        self.assertEqual(report["c"], "pass")
+
+    def test_jobs_api_not_called_without_duplicate_names(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run()],
+            checks=[raw_check(10), raw_check(20, name="lint")],
+            jobs=[job_row(10, 1)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(self.jobs_calls(calls), [])
+        self.assertTrue(all(c["run_attempt"] is None for c in snap["check_runs"]))
+        self.assertEqual(esv.evaluate(snap)["c"], "pass")
+
+    def test_jobs_api_not_called_for_push_run_duplicates(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(event="push")],
+            checks=[raw_check(10), raw_check(20)],
+            jobs=[job_row(10, 1), job_row(20, 2)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(self.jobs_calls(calls), [])
+        self.assertTrue(all(c["run_attempt"] is None for c in snap["check_runs"]))
+
+    def test_jobs_api_scoped_to_run_with_duplicate_names(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(run_attempt=2), raw_run(run_id=1002, suite=102)],
+            checks=[raw_check(10, conclusion="failure"), raw_check(20),
+                    raw_check(30, name="lint", run_id=1002, suite=102)],
+            jobs=[job_row(10, 1), job_row(20, 2)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.jobs_calls(calls)), 1)
+        self.assertIn("/actions/runs/1001/jobs", self.jobs_calls(calls)[0])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 2)
+        self.assertEqual(report["c"], "pass")
 
 
 class CollectorIntegrationTests(IsolatedSummaryTestCase):

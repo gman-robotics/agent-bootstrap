@@ -3,7 +3,9 @@
 
 Uses `gh api` GET with pagination, joins check runs to workflow runs, and
 parses pull_request path filters from workflow YAML with a small line parser
-(no PyYAML). --sanitize strips comment text down to the verdict first line
+(no PyYAML). When a check cannot be joined to a workflow run, the runs are
+re-read once; a run with duplicate check names gets run_attempt from its
+jobs. --sanitize strips comment text down to the verdict first line
 and the first independence lines so the snapshot carries no extra prose.
 Without --pr, PRs come from the workflow_run event payload (GITHUB_EVENT_PATH).
 The PR-number placeholder in --out is replaced by the PR number so several
@@ -27,6 +29,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from scripts import exact_sha_verdict as esv  # noqa: E402
 from scripts import review_policy as rp  # noqa: E402
 
 INDEP_LABELS = ("Implementer-Model:", "Implementer-Session:", "Review-Session:")
@@ -87,10 +90,17 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
-def _quote_state(char: str, quote: str | None) -> str | None:
+def _quote_state(char: str, quote: str | None, opens: bool) -> str | None:
     if quote is not None:
         return None if char == quote else quote
-    return char if char in ("'", '"') else None
+    return char if opens and char in ("'", '"') else None
+
+
+def _quote_opens(line: str, i: int) -> bool:
+    """A quote starts a quoted scalar only at the beginning of a value or
+    list item; an apostrophe inside a plain scalar stays plain text."""
+    prefix = line[:i].rstrip()
+    return not prefix or prefix.endswith(("-", ":", "[", ","))
 
 
 def _strip_inline_comment(line: str) -> str:
@@ -100,7 +110,7 @@ def _strip_inline_comment(line: str) -> str:
     for i, char in enumerate(line):
         if char == "#" and quote is None and (i == 0 or line[i - 1].isspace()):
             return line[:i].rstrip()
-        quote = _quote_state(char, quote)
+        quote = _quote_state(char, quote, _quote_opens(line, i))
     return line
 
 
@@ -184,7 +194,7 @@ def sanitize_comment(comment: dict) -> dict:
     lines = body.strip().splitlines()
     first = lines[0].strip() if lines else ""
     kept: list[str] = []
-    if first.startswith("Verdict:"):
+    if esv.VERDICT_PREFIX_RE.match(first):
         kept.append(first)
         seen: set[str] = set()
         for line in lines:
@@ -227,6 +237,7 @@ def _check_run_rows(raw_checks: list[dict]) -> list[dict]:
             "status": check.get("status"),
             "conclusion": check.get("conclusion"),
             "started_at": check.get("started_at"),
+            "run_attempt": check.get("run_attempt"),
             "app_slug": app.get("slug"),
             "check_suite_id": (check.get("check_suite") or {}).get("id"),
             "details_url": check.get("details_url"),
@@ -249,6 +260,129 @@ def _workflow_run_rows(raw_runs: list[dict]) -> list[dict]:
             "conclusion": run.get("conclusion"),
         })
     return rows
+
+
+def _runs_endpoint(repo: str, head_sha: str) -> str:
+    return f"repos/{repo}/actions/runs?head_sha={head_sha}"
+
+
+def _run_join_indexes(raw_runs: list[dict]) -> tuple[set, set]:
+    suites = {run.get("check_suite_id") for run in raw_runs
+              if run.get("check_suite_id") is not None}
+    ids = {str(run.get("id")) for run in raw_runs if run.get("id") is not None}
+    return suites, ids
+
+
+def _check_run_id(check: dict) -> str | None:
+    url = check.get("details_url")
+    match = esv.RUN_ID_RE.search(url) if isinstance(url, str) else None
+    return match.group(1) if match else None
+
+
+def _check_joins_run(check: dict, suites: set, ids: set) -> bool:
+    suite = check.get("check_suite_id")
+    if suite is not None and suite in suites:
+        return True
+    run_id = _check_run_id(check)
+    return run_id is not None and run_id in ids
+
+
+def _needs_run_refresh(raw_checks: list[dict], raw_runs: list[dict],
+                       head_sha: str) -> bool:
+    """A relevant Actions check that cannot be joined may belong to a run
+    created after the runs read; only that case triggers one re-read."""
+    suites, ids = _run_join_indexes(raw_runs)
+    for check in raw_checks:
+        app = check.get("app") or {}
+        name = check.get("name") or ""
+        if (app.get("slug") != "github-actions"
+                or check.get("head_sha") != head_sha
+                or esv._excluded_check_name(name)):
+            continue
+        if not _check_joins_run(check, suites, ids):
+            return True
+    return False
+
+
+def _refresh_workflow_runs(repo: str, head_sha: str, raw_runs: list[dict],
+                           raw_checks: list[dict], runner) -> list[dict]:
+    """Re-read the runs once when a check cannot join (read-order window).
+    Refreshed rows win per run id; runs missing from the refresh stay."""
+    if not _needs_run_refresh(raw_checks, raw_runs, head_sha):
+        return raw_runs
+    refreshed = gh_api_paginate(_runs_endpoint(repo, head_sha),
+                                key="workflow_runs", runner=runner)
+    merged = {run["id"]: run for run in refreshed
+              if isinstance(run, dict) and run.get("id") is not None}
+    for position, run in enumerate(raw_runs):
+        key = run.get("id")
+        if key is None or key not in merged:
+            merged[("earlier", position)] = run
+    return list(merged.values())
+
+
+def _duplicate_check_run_keys(raw_checks: list[dict], raw_runs: list[dict],
+                              head_sha: str) -> set:
+    """Run-id (or check-suite) keys whose Actions checks on head repeat a
+    display name."""
+    suites, ids = _run_join_indexes(raw_runs)
+    counts: dict[str, dict[str, int]] = {}
+    for check in raw_checks:
+        app = check.get("app") or {}
+        if app.get("slug") != "github-actions" or check.get("head_sha") != head_sha:
+            continue
+        if not _check_joins_run(check, suites, ids):
+            continue
+        key = _check_run_id(check) or f"suite:{check.get('check_suite_id')}"
+        name = check.get("name") or ""
+        counts.setdefault(key, {})
+        counts[key][name] = counts[key].get(name, 0) + 1
+    return {key for key, names in counts.items()
+            if any(count > 1 for count in names.values())}
+
+
+def _pr_runs_with_duplicate_checks(raw_runs: list[dict], raw_checks: list[dict],
+                                   head_sha: str) -> list[dict]:
+    """Only pull_request runs on head whose checks repeat a display name
+    need the jobs endpoint (the check-runs API omits run_attempt)."""
+    keys = _duplicate_check_run_keys(raw_checks, raw_runs, head_sha)
+    runs = []
+    for run in raw_runs:
+        if run.get("event") != "pull_request" or run.get("head_sha") != head_sha:
+            continue
+        if str(run.get("id")) in keys or f"suite:{run.get('check_suite_id')}" in keys:
+            runs.append(run)
+    return runs
+
+
+def _job_attempt_map(jobs: list) -> dict[int, object]:
+    """The job id equals the check run id; check_run_url carries the same id
+    in its last path segment."""
+    attempts: dict[int, object] = {}
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        if isinstance(job.get("id"), int):
+            attempts[job["id"]] = job.get("run_attempt")
+        url = job.get("check_run_url")
+        tail = url.rstrip("/").rsplit("/", 1)[-1] if isinstance(url, str) else ""
+        if tail.isdigit():
+            attempts[int(tail)] = job.get("run_attempt")
+    return attempts
+
+
+def _attach_run_attempts(repo: str, raw_runs: list[dict], raw_checks: list[dict],
+                         head_sha: str, runner) -> None:
+    """Each rerun creates a new job id equal to the check run id; match on
+    that id, or on the last segment of check_run_url."""
+    for run in _pr_runs_with_duplicate_checks(raw_runs, raw_checks, head_sha):
+        jobs = gh_api_paginate(f"repos/{repo}/actions/runs/{run.get('id')}/jobs?filter=all",
+                               key="jobs", runner=runner)
+        attempts = _job_attempt_map(jobs)
+        for check in raw_checks:
+            ident = check.get("id")
+            if isinstance(ident, int) and ident in attempts:
+                check["run_attempt"] = attempts[ident]
 
 
 def _workflow_paths(repo: str, ref: str, runner) -> list[str]:
@@ -314,10 +448,12 @@ def collect_snapshot(repo: str, pr: int, sanitize: bool = False, runner=_run_gh)
     head_sha = pr_payload["head"]["sha"]
     base_ref = pr_payload["base"]["ref"]
     raw_comments = gh_api_paginate(f"repos/{repo}/issues/{pr}/comments", runner=runner)
-    raw_runs = gh_api_paginate(f"repos/{repo}/actions/runs?head_sha={head_sha}",
+    raw_runs = gh_api_paginate(_runs_endpoint(repo, head_sha),
                                key="workflow_runs", runner=runner)
     raw_checks = gh_api_paginate(f"repos/{repo}/commits/{head_sha}/check-runs?filter=all",
                                  key="check_runs", runner=runner)
+    raw_runs = _refresh_workflow_runs(repo, head_sha, raw_runs, raw_checks, runner)
+    _attach_run_attempts(repo, raw_runs, raw_checks, head_sha, runner)
     raw_files = gh_api_paginate(f"repos/{repo}/pulls/{pr}/files", runner=runner)
     return {
         "repo": repo,

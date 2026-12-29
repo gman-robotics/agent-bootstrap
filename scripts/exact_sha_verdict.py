@@ -10,7 +10,8 @@ Reads one PR snapshot JSON and reports three gates:
     no pull_request run or check on head keeps (c) pending too.
 A completed check or run passes only on success; every other conclusion,
 including neutral, stale and null, fails. Covered skipped runs let their kept
-checks decide. Only the latest attempt of each check gates (c).
+checks decide. Only the latest attempt of each job gates (c), and only when
+its run_attempt and id data orders the group safely.
 A PR that changes the checker itself fails unless the report comes from the
 default-branch checker (checker_source "default_branch").
 Always exits 0; findings print as GitHub ::warning lines. Stdlib only.
@@ -38,6 +39,7 @@ BAD_CONCLUSIONS = frozenset({"failure", "cancelled", "skipped"})
 ABNORMAL_CONCLUSIONS = frozenset({"timed_out", "action_required", "startup_failure"})
 FAIL_CONCLUSIONS = BAD_CONCLUSIONS | ABNORMAL_CONCLUSIONS
 FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
+VERDICT_PREFIX_RE = re.compile(r"^verdict:", re.I)
 RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 RESULT_RANK = {"pass": 0, "pending": 1, "fail": 2}
 SELF_PATCH_FILES = (
@@ -104,12 +106,13 @@ def _is_verdict_candidate(comment: dict) -> bool:
     if not isinstance(body, str):
         return False
     first = body.strip().splitlines()[0].strip() if body.strip() else ""
-    return first.startswith("Verdict:")
+    return VERDICT_PREFIX_RE.match(first) is not None
 
 
 def latest_verdict_comment(comments: list[dict]) -> dict | None:
-    """Newest comment whose first line starts with 'Verdict:', parseable or
-    not; a malformed latest verdict must not fall back to an older one."""
+    """Newest comment whose first line starts with 'Verdict:' in any case,
+    parseable or not; a malformed latest verdict must not fall back to an
+    older one."""
     for comment in sorted(comments, key=_comment_sort_key, reverse=True):
         if _is_verdict_candidate(comment):
             return comment
@@ -188,43 +191,41 @@ def _joined_run(check: dict, by_suite: dict, by_id: dict) -> dict | None:
     return by_id.get(match.group(1)) if match else None
 
 
-def _attempt_key(check: dict) -> tuple:
-    ident = check.get("id")
-    if isinstance(ident, int):
-        return (1, ident)
-    started = check.get("started_at")
-    if isinstance(started, str) and started:
-        return (0, started)
-    return ()
-
-
-def _latest_attempts(checks: list[dict]) -> list[dict]:
-    """One check per group: highest integer id wins (a queued rerun can have
-    a null started_at); started_at orders only id-less groups; duplicates
-    with no usable ordering are all kept."""
-    if len(checks) < 2:
-        return list(checks)
-    keyed = [check for check in checks if _attempt_key(check)]
-    if not keyed:
-        return list(checks)
-    if any(_attempt_key(check)[0] == 1 for check in keyed):
-        pool = [check for check in keyed if _attempt_key(check)[0] == 1]
-    else:
-        pool = keyed
-    best = max(_attempt_key(check) for check in pool)
-    return [check for check in checks if _attempt_key(check) == best]
+def _latest_attempt(checks: list[dict]) -> dict | None:
+    """The newest attempt of one job, or None when the group cannot be
+    ordered safely. Every check needs an integer id and an integer
+    run_attempt >= 1, the attempts must be distinct (equal attempts mean
+    different jobs sharing a display name), and the highest attempt must
+    also carry the highest id (a rerun always creates a newer job id)."""
+    attempts = [check.get("run_attempt") for check in checks]
+    ids = [check.get("id") for check in checks]
+    if any(not isinstance(value, int) or value < 1 for value in attempts):
+        return None
+    if any(not isinstance(ident, int) for ident in ids):
+        return None
+    if len(set(attempts)) != len(checks):
+        return None
+    latest = max(checks, key=lambda check: check["run_attempt"])
+    if latest["id"] != max(ids):
+        return None
+    return latest
 
 
 def _keep_latest_attempts(kept: list[dict]) -> list[dict]:
+    """One check per (run_id, name) group only with consistent attempt data;
+    unjoinable checks and unordered groups keep every row."""
     groups: dict[tuple, list[dict]] = {}
     for check in kept:
-        if check.get("event") != "pull_request":
+        if check.get("event") == "pull_request" and check.get("run_id") is not None:
+            groups.setdefault((check["run_id"], check.get("name")), []).append(check)
+    dropped: set[int] = set()
+    for group in groups.values():
+        if len(group) < 2:
             continue
-        groups.setdefault((check.get("run_id"), check.get("name")), []).append(check)
-    survivors = {id(check) for group in groups.values()
-                 for check in _latest_attempts(group)}
-    return [check for check in kept
-            if check.get("event") != "pull_request" or id(check) in survivors]
+        latest = _latest_attempt(group)
+        if latest is not None:
+            dropped.update(id(check) for check in group if check is not latest)
+    return [check for check in kept if id(check) not in dropped]
 
 
 def _kept_checks(snapshot: dict, head_sha: object) -> tuple[list[dict], list[str]]:
