@@ -2,7 +2,9 @@
 """Report-only PR body format check (GMA-410, GMA-783). Emits GitHub ::warning lines; never fails the job.
 
 With --replay FILE, replays the GMA-783 process fields over saved PR records
-(scripts/pr_body_replay.py). With no flags, checks PR_BODY or stdin.
+(scripts/pr_body_replay.py); any non-empty argument list goes to the replay
+parser, so a bad flag prints an error line and exits 0. With no arguments,
+checks PR_BODY or stdin.
 """
 
 from __future__ import annotations
@@ -67,9 +69,8 @@ def check_body(body: str) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _, *default_args = sys.argv
-    args = default_args if argv is None else argv
-    if "--replay" in args:
+    args = sys.argv[1:] if argv is None else argv
+    if args:
         return pr_body_replay.main(args)
     body = os.environ.get("PR_BODY", "")
     if not body and not sys.stdin.isatty():

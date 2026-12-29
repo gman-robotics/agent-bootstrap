@@ -113,7 +113,13 @@ The hub template ends with a `## Process fields` section. The advisory check `sc
 - `Review-round: N/cap` — write the current round so CI can require `Cap+1:` when the round is over the cap. The `Cap+1:` value is a Linear comment URL on the PR's Linear ticket.
 - `Tom-decision:` — one distinct Linear comment URL for each distinct card id (`t<N>u`, `t<N>s<N>`) cited in the body. The decision record may be on another ticket.
 
-Replay saved PR records with `python3 scripts/advisory_pr_body_format.py --replay records.json`. Replay skips `Plan-doc:` and `Lesson:` for PRs merged before the rollout (`2026-12-29T07:00:00Z`, override with `--rollout`); it always checks `Cap+1:` and `Tom-decision:`. Findings come in a stable order: duplicate-line warnings first, then `Plan-doc`, `Lesson`, `Cap+1`, `Tom-decision`. `--expect FILE` names the records it covers (`{"repo#N": ["Cap+1"]}`); `mismatch` counts only those records, so without `--expect` the summary always has `mismatch=0`. A repo that copies `advisory_pr_body_format.py` must also copy `pr_body_fields.py`, `pr_body_replay.py`, and `markdown_sections.py`.
+Replay saved PR records with `python3 scripts/advisory_pr_body_format.py --replay records.json`. Replay skips `Plan-doc:` and `Lesson:` for PRs merged before the rollout (`2026-12-29T07:00:00Z`, override with `--rollout`); it always checks `Cap+1:` and `Tom-decision:`. Findings come in a stable order: duplicate-line warnings first, then `Plan-doc`, `Lesson`, `Cap+1`, `Tom-decision`.
+
+`--expect FILE` holds `{"repo#N": ["Cap+1"]}`. With `--expect`, every record is compared to its expectation; a record the file does not name expects no flags, and any flag on it counts as a mismatch. An expect key with no record also counts as a mismatch. A clean sample passes with `mismatch=0`. Without `--expect`, `mismatch` stays 0.
+
+`--linear-json FILE` adds local time checks. The file holds `{"version": 1, "items": [{"url": "...", "created_at": "..."}]}`; an operator fills it with the Linear connector or local tooling, and the script makes no network call. It flags `Plan-doc:` when the document was created at or after the record's `first_commit_at`, and `Cap+1:` when the note was created at or after the over-cap verdict. Missing data reports `UNKNOWN`, which is not a flag. Without `--linear-json`, no time check runs.
+
+A repo that copies `advisory_pr_body_format.py` must also copy `pr_body_fields.py`, `pr_body_replay.py`, `markdown_sections.py`, and `review_policy.py`.
 
 ## Issue templates and labels
 

@@ -16,6 +16,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "pr_body_replay"
 
 
+class FakeStdin(StringIO):
+    def isatty(self) -> bool:
+        return False
+
+
 class AdvisoryPrBodyFormatTests(unittest.TestCase):
     def test_valid_hub_body_has_no_warnings(self) -> None:
         body = """Tier: T0
@@ -64,12 +69,47 @@ Lesson: https://example.com/lessons/example-lesson
         self.assertEqual(code, 0)
         self.assertIn("error:", buf.getvalue())
 
+    def test_main_malformed_plan_doc_url_warns_and_exits_zero(self) -> None:
+        body = (
+            "Tier: T0\nModels: x\nLinear: N/A\nSummary: s\nGates: g\nPoteto\n"
+            "Plan-doc: https://[x]/y\nLesson: none: routine fix\n"
+        )
+        buf = StringIO()
+        with patch.dict(os.environ, {"PR_BODY": body}), redirect_stdout(buf):
+            code = main([])
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=PR body format::Plan-doc:", buf.getvalue())
+
     def test_main_live_mode_reads_pr_body_env(self) -> None:
         buf = StringIO()
-        with patch.dict(os.environ, {"PR_BODY": ""}), redirect_stdout(buf):
+        with patch.dict(os.environ, {"PR_BODY": ""}), \
+                patch.object(sys, "stdin", FakeStdin()), redirect_stdout(buf):
             code = main([])
         self.assertEqual(code, 0)
         self.assertEqual(buf.getvalue().strip(), "::warning title=PR body format::PR body is empty")
+
+    def test_main_replay_equals_form_selects_replay_mode(self) -> None:
+        buf = StringIO()
+        with redirect_stdout(buf):
+            code = main([f"--replay={FIXTURES / 'synthetic.json'}"])
+        self.assertEqual(code, 0)
+        self.assertIn("SUMMARY records=5", buf.getvalue())
+
+    def test_main_bogus_flag_prints_error_and_exits_zero(self) -> None:
+        buf = StringIO()
+        with redirect_stdout(buf):
+            code = main(["--bogus"])
+        self.assertEqual(code, 0)
+        self.assertIn("error:", buf.getvalue())
+        self.assertNotIn("::warning", buf.getvalue())
+
+    def test_main_expect_without_replay_prints_error_and_exits_zero(self) -> None:
+        buf = StringIO()
+        with redirect_stdout(buf):
+            code = main(["--expect", str(FIXTURES / "synthetic.json")])
+        self.assertEqual(code, 0)
+        self.assertIn("error:", buf.getvalue())
+        self.assertNotIn("::warning", buf.getvalue())
 
     def test_main_none_argv_reads_sys_argv_after_program_name(self) -> None:
         buf = StringIO()

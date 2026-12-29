@@ -15,6 +15,7 @@ from scripts.pr_body_replay import (
     ROLLOUT_AT,
     RecordResult,
     _fmt_round,
+    evaluate_all,
     evaluate_record,
     load_expect,
     load_linear_items,
@@ -120,6 +121,7 @@ class LoadRecordsTests(unittest.TestCase):
             {"repo": "a/b", "number": 1, "merged_at": "not-a-time", "body": "x"},
             {"repo": "a/b", "number": 1, "merged_at": None, "body": None},
             {"number": 1, "merged_at": None, "body": "x"},
+            {"repo": "a/b", "number": 1, "body": "x"},
         ):
             with self.assertRaises(ValueError, msg=str(bad)):
                 load_records(write_json({"version": 1, "records": [bad]}))
@@ -229,6 +231,32 @@ class EvaluateRecordTests(unittest.TestCase):
         result = evaluate_record(rec, ROLLOUT_AT, None)
         self.assertEqual(result.source, "body")
 
+    def test_empty_body_with_over_cap_verdict_flags_cap(self) -> None:
+        rec = record(
+            body="",
+            merged_at="2026-12-24T08:00:00Z",
+            verdicts=[{"line": verdict_line(3, 2), "created_at": "2026-12-23T11:00:00Z"}],
+        )
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual((result.round, result.cap, result.source), (3, 2, "record"))
+        self.assertEqual(result.flags, ["Cap+1"])
+
+    def test_empty_body_with_under_cap_verdict_has_no_cap_flag(self) -> None:
+        rec = record(
+            body="  \n",
+            merged_at="2026-12-24T08:00:00Z",
+            verdicts=[{"line": verdict_line(2, 2), "created_at": "2026-12-23T11:00:00Z"}],
+        )
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual(result.flags, [])
+        self.assertEqual(result.source, "record")
+
+    def test_empty_body_without_verdicts_has_no_findings(self) -> None:
+        rec = record(body="", merged_at="2026-12-24T08:00:00Z")
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual(result.flags, [])
+        self.assertEqual(result.source, "unknown")
+
 
 class RolloutTests(unittest.TestCase):
     NO_FIELDS_BODY = GOOD_BODY.replace(f"Plan-doc: {DOC_URL}\n", "").replace(
@@ -239,6 +267,13 @@ class RolloutTests(unittest.TestCase):
         rec = record(body=self.NO_FIELDS_BODY, merged_at="2026-12-29T06:59:59Z")
         result = evaluate_record(rec, ROLLOUT_AT, None)
         self.assertEqual(result.flags, [])
+
+    def test_before_rollout_skips_duplicate_plan_doc_and_lesson_warnings(self) -> None:
+        body = GOOD_BODY + f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+        rec = record(body=body, merged_at="2026-12-25T08:00:00Z")
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual(result.flags, [])
+        self.assertEqual(result.rules, [])
 
     def test_at_rollout_checks_fields(self) -> None:
         rec = record(body=self.NO_FIELDS_BODY, merged_at="2026-12-29T07:00:00Z")
@@ -384,6 +419,9 @@ class TimeCheckTests(unittest.TestCase):
             {"url": DOC_URL, "created_at": "not-a-time"},
             {"created_at": "2026-12-28T08:00:00Z"},
             {"url": DOC_URL, "created_at": None},
+            {"url": 5, "created_at": "2026-12-28T08:00:00Z"},
+            {"url": ["https://linear.app/example-org/document/x"], "created_at": "2026-12-28T08:00:00Z"},
+            {"url": "https://[x]/y", "created_at": "2026-12-28T08:00:00Z"},
         )
         for row in bad_rows:
             with self.assertRaises(ValueError, msg=str(row)):
@@ -458,17 +496,73 @@ class CliTests(unittest.TestCase):
         code, out = run_main(["--replay", str(SYNTHETIC), "--expect", str(expect), "--format", "json"])
         self.assertEqual(code, 0)
         data = json.loads(out)
-        self.assertEqual(data["summary"]["mismatch"], 1)
+        # #1 disagrees with its expectation; #4 is an unnamed record with a
+        # false flag; every other record matches the empty expectation.
+        self.assertEqual(data["summary"]["mismatch"], 2)
         by_number = {row["number"]: row for row in data["records"]}
         self.assertFalse(by_number[3]["mismatch"])
         self.assertTrue(by_number[1]["mismatch"])
         self.assertEqual(by_number[1]["expected"], ["Cap+1"])
+        self.assertTrue(by_number[4]["mismatch"])
+        self.assertFalse(by_number[5]["mismatch"])
 
-    def test_expect_absent_record_has_no_expected_flags(self) -> None:
-        expect = write_json({"example-org/example-repo#99": ["Cap+1"]})
+    def test_expect_key_without_record_counts_as_mismatch(self) -> None:
+        expect = write_json(
+            {
+                "example-org/example-repo#3": ["Cap+1"],
+                "example-org/example-repo#4": ["Tom-decision"],
+                "example-org/example-repo#99": ["Cap+1"],
+            }
+        )
+        code, out = run_main(["--replay", str(SYNTHETIC), "--expect", str(expect), "--format", "json"])
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["summary"]["mismatch"], 1)
+        self.assertEqual(data["summary"]["records"], 5)
+        self.assertFalse(any(row["mismatch"] for row in data["records"]))
+
+    def test_expect_counts_false_flags_on_unnamed_records(self) -> None:
+        expect = write_json(
+            {
+                "example-org/example-repo#3": ["Cap+1"],
+                "example-org/example-repo#4": ["Tom-decision"],
+            }
+        )
+        extra = record(
+            number=6,
+            merged_at="2026-12-25T08:00:00Z",
+            body="Tier: T1\nSummary: pre-rollout card without a decision link.\nCard t130u.\n",
+        )
+        path = write_json(
+            {"version": 1, "records": load_records(SYNTHETIC) + [extra]}
+        )
+        code, out = run_main(["--replay", str(path), "--expect", str(expect), "--format", "json"])
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["summary"]["mismatch"], 1)
+        by_number = {row["number"]: row for row in data["records"]}
+        self.assertTrue(by_number[6]["mismatch"])
+        self.assertEqual(by_number[6]["expected"], [])
+        self.assertEqual(by_number[6]["actual"], ["Tom-decision"])
+
+    def test_expect_covering_every_record_is_a_clean_pass(self) -> None:
+        expect = write_json(
+            {
+                "example-org/example-repo#1": [],
+                "example-org/example-repo#2": [],
+                "example-org/example-repo#3": ["Cap+1"],
+                "example-org/example-repo#4": ["Tom-decision"],
+                "example-org/example-repo#5": [],
+            }
+        )
         code, out = run_main(["--replay", str(SYNTHETIC), "--expect", str(expect), "--format", "json"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["summary"]["mismatch"], 0)
+
+    def test_without_expect_flagged_records_never_count_as_mismatch(self) -> None:
+        results = evaluate_all(load_records(SYNTHETIC), ROLLOUT_AT, None, None)
+        self.assertTrue(any(result.flags for result in results))
+        self.assertFalse(any(result.mismatch for result in results))
 
     def test_expect_empty_list_means_expect_no_flags(self) -> None:
         expect = write_json(
@@ -477,7 +571,8 @@ class CliTests(unittest.TestCase):
         code, out = run_main(["--replay", str(SYNTHETIC), "--expect", str(expect), "--format", "json"])
         self.assertEqual(code, 0)
         data = json.loads(out)
-        self.assertEqual(data["summary"]["mismatch"], 1)
+        # #4 disagrees with its explicit []; #3 is unnamed with a false flag.
+        self.assertEqual(data["summary"]["mismatch"], 2)
         by_number = {row["number"]: row for row in data["records"]}
         self.assertFalse(by_number[1]["mismatch"])
         self.assertTrue(by_number[4]["mismatch"])
@@ -514,16 +609,49 @@ class CliTests(unittest.TestCase):
         self.assertIn("UNKNOWN example-org/example-repo#1 Plan-doc:", out)
 
     def test_bad_input_exits_zero_with_error_line(self) -> None:
+        non_string_url = write_json(
+            {"version": 1, "items": [{"url": 5, "created_at": "2026-12-28T08:00:00Z"}]}
+        )
         for argv in (
             ["--replay", str(FIXTURES / "does-not-exist.json")],
             ["--replay", str(write_json({"version": 9, "records": []}))],
             ["--replay", str(SYNTHETIC), "--rollout", "not-a-time"],
             ["--replay", str(SYNTHETIC), "--expect", str(FIXTURES / "does-not-exist.json")],
             ["--replay", str(SYNTHETIC), "--linear-json", str(FIXTURES / "does-not-exist.json")],
+            ["--replay", str(SYNTHETIC), "--linear-json", str(non_string_url)],
         ):
             code, out = run_main(argv)
             self.assertEqual(code, 0, argv)
             self.assertIn("error:", out, argv)
+
+    def test_malformed_body_url_replays_without_crash(self) -> None:
+        rec = record(
+            body=GOOD_BODY.replace(DOC_URL, "https://[x]/y").replace(LESSON_URL, "https://[x]"),
+            verdicts=[{"line": verdict_line(3, 2), "created_at": "2026-12-28T11:00:00Z"}],
+        )
+        path = write_json({"version": 1, "records": [rec]})
+        code, out = run_main(["--replay", str(path), "--linear-json", str(LINEAR), "--format", "json"])
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["records"][0]["actual"], ["Cap+1", "Lesson", "Plan-doc"])
+        self.assertEqual(data["summary"]["mismatch"], 0)
+
+    def test_overlong_verdict_digits_fall_back_to_body_round(self) -> None:
+        huge = "9" * 5000
+        rec = record(
+            verdicts=[
+                {
+                    "line": f"Verdict: APPROVE @abcdef1 (round {huge}/2, example-model high)",
+                    "created_at": "2026-12-28T11:00:00Z",
+                }
+            ],
+        )
+        path = write_json({"version": 1, "records": [rec]})
+        code, out = run_main(["--replay", str(path), "--format", "json"])
+        self.assertEqual(code, 0)
+        row = json.loads(out)["records"][0]
+        self.assertEqual((row["round"], row["cap"], row["source"]), (2, 2, "body"))
+        self.assertEqual(row["actual"], [])
 
     def test_bad_flag_exits_zero(self) -> None:
         code, out = run_main(["--replay", str(SYNTHETIC), "--bogus"])

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -55,8 +56,10 @@ def parse_utc(raw: object) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
-def _optional_times_error(record: dict) -> str | None:
-    merged = record.get("merged_at")
+def _time_fields_error(record: dict) -> str | None:
+    if "merged_at" not in record:
+        return "record merged_at is required (UTC ISO time or null)"
+    merged = record["merged_at"]
     if merged is not None and parse_utc(merged) is None:
         return "record merged_at must be a UTC ISO time or null"
     first = record.get("first_commit_at")
@@ -74,7 +77,7 @@ def _record_shape_error(record: object) -> str | None:
         return "record number must be an integer"
     if not isinstance(record.get("body"), str):
         return "record body must be a string"
-    return _optional_times_error(record)
+    return _time_fields_error(record)
 
 
 def _verdicts_shape_error(record: dict) -> str | None:
@@ -129,8 +132,10 @@ def linear_item_key(url: str) -> tuple | None:
 
 
 def _linear_item_entry(item: object) -> tuple[tuple, datetime]:
-    key = linear_item_key(item.get("url", "")) if isinstance(item, dict) else None
-    created = parse_utc(item.get("created_at")) if isinstance(item, dict) else None
+    if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+        raise ValueError("each linear item needs a Linear url and a UTC created_at")
+    key = linear_item_key(item["url"])
+    created = parse_utc(item.get("created_at"))
     if key is None or created is None:
         raise ValueError("each linear item needs a Linear url and a UTC created_at")
     return key, created
@@ -150,11 +155,19 @@ def load_linear_items(path: Path) -> dict[tuple, datetime]:
     return dict(_linear_item_entry(item) for item in items)
 
 
+def _entry_verdict(entry: dict):
+    line = entry.get("line", "")
+    # int() raises on very long digit strings (Python's conversion limit).
+    if any(len(digits) > 100 for digits in re.findall(r"\d+", line)):
+        return None
+    return parse_verdict(line)
+
+
 def pick_verdict(entries: list[dict]) -> tuple[int | None, int | None, datetime | None]:
     """Earliest over-cap verdict, else the highest round; (None, None, None) if none parse."""
     parsed = []
     for entry in entries:
-        verdict = parse_verdict(entry.get("line", ""))
+        verdict = _entry_verdict(entry)
         if verdict is not None:
             parsed.append((verdict, parse_utc(entry.get("created_at"))))
     if not parsed:
@@ -245,7 +258,7 @@ def evaluate_record(
     round_no, cap, source, verdict_created = _round_for_record(record)
     in_scope = _in_scope(record, rollout)
     findings = pf.check_fields(
-        record["body"], round_no=round_no, cap=cap, **{"require_forward": in_scope},
+        record["body"], round_no=round_no, cap=cap, require_forward=in_scope,
     )
     time_flags, unknowns = _time_checks(
         record, in_scope, pf.cap_plus_one_required(round_no, cap), verdict_created, linear,
@@ -265,25 +278,33 @@ def evaluate_record(
 
 def evaluate_all(
     records: list[dict], rollout: datetime,
-    linear: dict[tuple, datetime] | None, expect: dict[str, list[str]],
+    linear: dict[tuple, datetime] | None, expect: dict[str, list[str]] | None,
 ) -> list[RecordResult]:
-    """Mismatch is counted only for records named in the expect file; without
-    --expect (empty dict) no record has an expectation and mismatch is 0."""
+    """With an expect mapping, every record is compared to its expectation;
+    an unnamed record expects no flags. None (no --expect) means no
+    expectations and mismatch stays 0."""
     results = [evaluate_record(record, rollout, linear) for record in records]
     for result in results:
         key = f"{result.repo}#{result.number}"
-        result.expected = sorted(expect.get(key, []))
-        result.mismatch = key in expect and result.expected != result.flags
+        result.expected = sorted(expect.get(key, [])) if expect is not None else []
+        result.mismatch = expect is not None and result.expected != result.flags
     return results
 
 
-def _summary(results: list[RecordResult]) -> dict[str, int]:
+def _missing_expect_keys(results: list[RecordResult], expect: dict[str, list[str]] | None) -> int:
+    if expect is None:
+        return 0
+    present = {f"{r.repo}#{r.number}" for r in results}
+    return sum(1 for key in expect if key not in present)
+
+
+def _summary(results: list[RecordResult], expect: dict[str, list[str]] | None = None) -> dict[str, int]:
     return {
         "records": len(results),
         "flagged": sum(1 for r in results if r.flags),
         "flags": sum(len(r.rules) for r in results),
         "unknown": sum(len(r.unknowns) for r in results),
-        "mismatch": sum(1 for r in results if r.mismatch),
+        "mismatch": sum(1 for r in results if r.mismatch) + _missing_expect_keys(results, expect),
     }
 
 
@@ -297,7 +318,7 @@ def _fmt_round(result: RecordResult) -> str:
     return f"{result.round}/{result.cap}"
 
 
-def format_text(results: list[RecordResult]) -> str:
+def format_text(results: list[RecordResult], expect: dict[str, list[str]] | None = None) -> str:
     lines: list[str] = []
     for result in results:
         pr = f"{result.repo}#{result.number}"
@@ -307,12 +328,12 @@ def format_text(results: list[RecordResult]) -> str:
         )
         lines.extend(f"FLAG {pr} {name}: {rule}" for name, rule in result.rules)
         lines.extend(f"UNKNOWN {pr} {name}: {reason}" for name, reason in result.unknowns)
-    summary = " ".join(f"{key}={value}" for key, value in _summary(results).items())
+    summary = " ".join(f"{key}={value}" for key, value in _summary(results, expect).items())
     lines.append(f"SUMMARY {summary}")
     return "\n".join(lines)
 
 
-def format_json(results: list[RecordResult]) -> str:
+def format_json(results: list[RecordResult], expect: dict[str, list[str]] | None = None) -> str:
     rows = [
         {
             "repo": r.repo,
@@ -328,7 +349,7 @@ def format_json(results: list[RecordResult]) -> str:
         }
         for r in results
     ]
-    return json.dumps({"records": rows, "summary": _summary(results)}, indent=2)
+    return json.dumps({"records": rows, "summary": _summary(results, expect)}, indent=2)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -341,30 +362,29 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _load_inputs(args: argparse.Namespace) -> tuple[list[dict], datetime, dict | None, dict]:
+def _load_inputs(args: argparse.Namespace) -> tuple[list[dict], datetime, dict | None, dict | None]:
     records = load_records(args.replay)
     rollout = ROLLOUT_AT if args.rollout is None else parse_utc(args.rollout)
     if rollout is None:
         raise ValueError("--rollout must be a UTC ISO time")
     linear = None if args.linear_json is None else load_linear_items(args.linear_json)
-    expect = {} if args.expect is None else load_expect(args.expect)
+    expect = None if args.expect is None else load_expect(args.expect)
     return records, rollout, linear, expect
 
 
 def main(argv: list[str] | None = None) -> int:
-    _, *default_args = sys.argv
+    args_list = sys.argv[1:] if argv is None else argv
     try:
-        args = parse_args(default_args if argv is None else argv)
+        args = parse_args(args_list)
     except SystemExit as err:
         print(f"error: bad replay arguments (exit {err.code})")
         return 0
     try:
         records, rollout, linear, expect = _load_inputs(args)
+        results = evaluate_all(records, rollout, linear, expect)
+        print(format_json(results, expect) if args.format == "json" else format_text(results, expect))
     except ValueError as err:
         print(f"error: {err}")
-        return 0
-    results = evaluate_all(records, rollout, linear, expect)
-    print(format_json(results) if args.format == "json" else format_text(results))
     return 0
 
 

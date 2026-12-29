@@ -112,6 +112,14 @@ def _none_reason_ok(reason: str) -> bool:
     return bool(_HAS_LETTER.search(text))
 
 
+def _split_https(url: str) -> SplitResult | None:
+    """urlsplit for a URL; None when urlsplit rejects the URL as invalid."""
+    try:
+        return urlsplit(url)
+    except ValueError:
+        return None
+
+
 def lesson_ok(value: str) -> bool:
     none_match = _NONE_REASON.match(value.strip())
     if none_match:
@@ -119,14 +127,14 @@ def lesson_ok(value: str) -> bool:
     url = extract_url(value)
     if url is None:
         return False
-    parts = urlsplit(url)
-    return parts.scheme == "https" and bool(parts.netloc) and parts.path.strip("/") != ""
+    parts = _split_https(url)
+    return parts is not None and parts.scheme == "https" and bool(parts.netloc) and parts.path.strip("/") != ""
 
 
 def _linear_https_parts(url: str) -> SplitResult | None:
     """SplitResult for an https://linear.app URL; None for any other URL."""
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.netloc.lower() != "linear.app":
+    parts = _split_https(url)
+    if parts is None or parts.scheme != "https" or parts.netloc.lower() != "linear.app":
         return None
     return parts
 
@@ -142,9 +150,7 @@ def _comment_id(fragment: str) -> str | None:
 
 
 def _issue_id(segments: list[str]) -> str | None:
-    # len == 2 pads issue to "" and _ISSUE_ID rejects it; a valid issue id
-    # sits at index 2, so `< 3` and `<= 2` accept the same inputs.
-    if len(segments) < 3 or segments[1] != "issue":
+    if len(segments) < 2 or segments[1] != "issue":
         return None
     issue = segments[2] if len(segments) >= 3 else ""
     if not _ISSUE_ID.fullmatch(issue):
@@ -175,19 +181,47 @@ def body_ticket(body: str) -> str | None:
     return None
 
 
+def _safe_pair(first: str, second: str) -> tuple[int, int] | None:
+    """int pair from regex digit groups; overlong digit strings give None."""
+    if len(first) > 100 or len(second) > 100:
+        return None
+    return int(first), int(second)
+
+
+def _line_round(text: str) -> tuple[int, int] | None:
+    match = _REVIEW_ROUND.match(text)
+    if match:
+        return _safe_pair(match.group(1), match.group(2))
+    verdict_match = _VERDICT_LINE.match(text)
+    if verdict_match:
+        # int() raises on very long digit strings (Python's conversion limit);
+        # a real round or cap never has more than a few digits.
+        if any(len(digits) > 100 for digits in re.findall(r"\d+", verdict_match.group(1))):
+            return None
+        verdict = parse_verdict(verdict_match.group(1))
+        if verdict is not None:
+            return verdict.round, verdict.cap
+    return None
+
+
 def body_round(body: str) -> tuple[int | None, int | None, str]:
-    """(round, cap, source) from Review-round: or a copied Verdict: line."""
+    """(round, cap, source) from every Review-round:/copied Verdict: line.
+
+    An over-cap line wins; otherwise the first parseable line is used.
+    """
+    first: tuple[int, int] | None = None
     for line in md.countable(md.visible(md.scan(body))):
         if line.quoted:
             continue
-        match = _REVIEW_ROUND.match(line.text)
-        if match:
-            return int(match.group(1)), int(match.group(2)), "body"
-        verdict_match = _VERDICT_LINE.match(line.text)
-        if verdict_match:
-            verdict = parse_verdict(verdict_match.group(1))
-            if verdict is not None:
-                return verdict.round, verdict.cap, "body"
+        pair = _line_round(line.text)
+        if pair is None:
+            continue
+        if pair[0] > pair[1]:
+            return pair[0], pair[1], "body"
+        if first is None:
+            first = pair
+    if first is not None:
+        return first[0], first[1], "body"
     return None, None, "unknown"
 
 
@@ -199,9 +233,10 @@ def card_ids(body: str) -> set[str]:
     return ids
 
 
-def _duplicate_flags(pairs: list[tuple[str, str]]) -> list[FieldFlag]:
+def _duplicate_flags(pairs: list[tuple[str, str]], require_forward: bool) -> list[FieldFlag]:
+    fields = ("Plan-doc", "Lesson", "Cap+1") if require_forward else ("Cap+1",)
     flags: list[FieldFlag] = []
-    for field in ("Plan-doc", "Lesson", "Cap+1"):
+    for field in fields:
         if sum(1 for label, _ in pairs if label == field) > 1:
             flags.append(FieldFlag(field, f"Duplicate `{field}:` line"))
     return flags
@@ -273,18 +308,20 @@ def check_fields(
     Finding order is stable: duplicate-line warnings first (Plan-doc, Lesson,
     Cap+1), then field checks in FIELDS order (Plan-doc, Lesson, Cap+1,
     Tom-decision). Every rule text names its field and never quotes body text.
+    An empty body keeps its single warning in the advisory check_body; here an
+    explicit round (a replay record verdict) still applies its Cap+1 check.
     """
-    if not body.strip():
-        return []
+    empty = not body.strip()
     pairs = field_lines(body)
     if round_no is None and cap is None:
         round_no, cap, _ = body_round(body)
     if ticket is None:
         ticket = body_ticket(body)
-    flags = _duplicate_flags(pairs)
-    if require_forward:
+    flags = [] if empty else _duplicate_flags(pairs, require_forward)
+    if require_forward and not empty:
         flags.extend(_single_field_flags(pairs, "Plan-doc", plan_doc_ok, PLAN_DOC_RULE))
         flags.extend(_single_field_flags(pairs, "Lesson", lesson_ok, LESSON_RULE))
     flags.extend(_cap_flags(pairs, cap_plus_one_required(round_no, cap), ticket))
-    flags.extend(_tom_flags(pairs, card_ids(body)))
+    if not empty:
+        flags.extend(_tom_flags(pairs, card_ids(body)))
     return flags

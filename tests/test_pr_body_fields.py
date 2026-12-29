@@ -6,6 +6,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.pr_body_fields import (
     CAP_MISSING_RULE,
@@ -94,6 +95,14 @@ class PlanDocTests(unittest.TestCase):
         self.assertEqual(check_fields(""), [])
         self.assertEqual(check_fields("  \n"), [])
 
+    def test_empty_body_with_explicit_over_cap_round_flags_cap(self) -> None:
+        for body in ("", "  \n"):
+            flags = check_fields(body, round_no=3, cap=2)
+            self.assertEqual([finding.rule for finding in flags], [CAP_MISSING_RULE], body)
+
+    def test_empty_body_with_explicit_under_cap_round_has_no_findings(self) -> None:
+        self.assertEqual(check_fields("", round_no=1, cap=2), [])
+
 
 class LessonTests(unittest.TestCase):
     def test_https_link_with_path_passes(self) -> None:
@@ -175,6 +184,51 @@ class ReviewRoundTests(unittest.TestCase):
     def test_quoted_round_does_not_count(self) -> None:
         self.assertEqual(body_round("> Review-round: 3/2\n"), (None, None, "unknown"))
 
+    def test_later_over_cap_verdict_wins(self) -> None:
+        body = (
+            "Verdict: REVISE @abcdef1 (round 1/2, example-model high)\n"
+            "Verdict: REVISE @bcdef02 (round 3/2, example-model high)\n"
+        )
+        self.assertEqual(body_round(body), (3, 2, "body"))
+
+    def test_later_over_cap_review_round_wins(self) -> None:
+        self.assertEqual(body_round("Review-round: 1/2\nReview-round: 3/2\n"), (3, 2, "body"))
+
+    def test_over_cap_verdict_wins_over_later_under_cap_review_round(self) -> None:
+        body = (
+            "Verdict: REVISE @abcdef1 (round 3/2, example-model high)\n"
+            "Review-round: 1/2\n"
+        )
+        self.assertEqual(body_round(body), (3, 2, "body"))
+
+    def test_first_round_wins_when_none_over_cap(self) -> None:
+        self.assertEqual(body_round("Review-round: 1/2\nReview-round: 2/2\n"), (1, 2, "body"))
+
+    def test_quoted_over_cap_verdict_does_not_count(self) -> None:
+        body = (
+            "Verdict: REVISE @abcdef1 (round 1/2, example-model high)\n"
+            "> Verdict: REVISE @bcdef02 (round 3/2, example-model high)\n"
+        )
+        self.assertEqual(body_round(body), (1, 2, "body"))
+
+    def test_unparsable_verdict_line_does_not_mask_later_round(self) -> None:
+        body = "Verdict: maybe\nVerdict: REVISE @abcdef1 (round 3/2, example-model high)\n"
+        self.assertEqual(body_round(body), (3, 2, "body"))
+
+    def test_overlong_digit_review_round_is_ignored(self) -> None:
+        body = f"Review-round: {'9' * 5000}/2\nReview-round: 3/2\n"
+        self.assertEqual(body_round(body), (3, 2, "body"))
+
+    def test_overlong_digit_verdict_is_ignored(self) -> None:
+        body = (
+            f"Verdict: APPROVE @abcdef1 (round {'9' * 5000}/2, example-model high)\n"
+            "Review-round: 3/2\n"
+        )
+        self.assertEqual(body_round(body), (3, 2, "body"))
+
+    def test_only_overlong_rounds_stay_unknown(self) -> None:
+        self.assertEqual(body_round(f"Review-round: {'9' * 5000}/{'9' * 5000}\n"), (None, None, "unknown"))
+
 
 class CapPlusOneTests(unittest.TestCase):
     ROUND_OVER = "Review-round: 3/2"
@@ -197,6 +251,15 @@ class CapPlusOneTests(unittest.TestCase):
     def test_copied_verdict_over_cap_requires_note(self) -> None:
         body = "Verdict: REVISE @abcdef1 (round 3/2, grok-4.7 high)\n"
         self.assertIn("Cap+1", flag_fields(check_fields(body)))
+
+    def test_later_over_cap_verdict_requires_note(self) -> None:
+        body = (
+            f"Plan-doc: {DOC_URL}\n"
+            f"Lesson: {LESSON_URL}\n"
+            "Verdict: REVISE @abcdef1 (round 1/2, example-model high)\n"
+            "Verdict: REVISE @bcdef02 (round 3/2, example-model high)\n"
+        )
+        self.assertEqual(flag_fields(check_fields(body)), ["Cap+1"])
 
     def test_plain_issue_url_fails(self) -> None:
         findings = check_text(
@@ -277,7 +340,11 @@ class TomDecisionTests(unittest.TestCase):
         self.assertNotIn("Tom-decision", flag_fields(findings))
 
     def test_repeated_link_for_two_cards_flags(self) -> None:
-        findings = check_text("Cards t130u t123s1728.", f"Tom-decision: {NOTE_URL}")
+        findings = check_text(
+            "Cards t130u t123s1728.",
+            f"Tom-decision: {NOTE_URL}",
+            f"Tom-decision: {NOTE_URL}",
+        )
         self.assertIn("Tom-decision", flag_fields(findings))
 
     def test_two_distinct_links_pass(self) -> None:
@@ -380,6 +447,65 @@ class ExtractUrlWrapperTests(unittest.TestCase):
             self.assertEqual(flag_fields(check_text(f"Plan-doc: {value}")), ["Plan-doc"], value)
 
 
+class MalformedUrlTests(unittest.TestCase):
+    """urlsplit rejects some bracketed hosts with ValueError (version-dependent).
+
+    BAD_URL is invalid as a Linear link on every Python: the host is never
+    linear.app. NO_PATH_URL also fails the Lesson path rule on every Python.
+    """
+
+    BAD_URL = "https://[x]/y"
+    NO_PATH_URL = "https://[x]"
+
+    def test_plan_doc_malformed_url_is_invalid_not_an_error(self) -> None:
+        self.assertFalse(plan_doc_ok(self.BAD_URL))
+
+    def test_lesson_malformed_url_is_invalid_not_an_error(self) -> None:
+        self.assertFalse(lesson_ok(self.NO_PATH_URL))
+
+    def test_linear_keys_reject_malformed_url(self) -> None:
+        self.assertIsNone(linear_document_key(self.BAD_URL))
+        self.assertIsNone(linear_comment_key(self.BAD_URL))
+
+    def test_malformed_plan_doc_flags_the_field(self) -> None:
+        self.assertEqual(flag_fields(check_text(f"Plan-doc: {self.BAD_URL}")), ["Plan-doc"])
+
+    def test_malformed_cap_note_flags_the_field(self) -> None:
+        findings = check_text("Review-round: 3/2", f"Cap+1: {self.BAD_URL}")
+        self.assertIn("Cap+1", flag_fields(findings))
+
+    def test_malformed_tom_decision_flags_the_field(self) -> None:
+        findings = check_text("Card t130u.", f"Tom-decision: {self.BAD_URL}")
+        self.assertIn("Tom-decision", flag_fields(findings))
+
+
+class UrlsplitRaisesTests(unittest.TestCase):
+    """The urlsplit ValueError path, pinned on every Python version."""
+
+    def setUp(self) -> None:
+        patcher = patch(
+            "scripts.pr_body_fields.urlsplit", side_effect=ValueError("Invalid IPv6 URL")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_valid_looking_urls_become_invalid_not_errors(self) -> None:
+        self.assertFalse(plan_doc_ok(DOC_URL))
+        self.assertFalse(lesson_ok(LESSON_URL))
+        self.assertIsNone(linear_document_key(DOC_URL))
+        self.assertIsNone(linear_comment_key(NOTE_URL))
+
+    def test_check_fields_reports_findings_instead_of_raising(self) -> None:
+        body = (
+            f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+            "Review-round: 3/2\n"
+            f"Cap+1: {NOTE_URL}\nCard t130u.\nTom-decision: {NOTE_URL}\n"
+        )
+        self.assertEqual(
+            flag_fields(check_fields(body)), ["Plan-doc", "Lesson", "Cap+1", "Tom-decision"]
+        )
+
+
 class BodyTicketTests(unittest.TestCase):
     def test_quoted_linear_line_does_not_supply_ticket(self) -> None:
         body = "> Linear: https://linear.app/example-org/issue/EX-1\n"
@@ -461,6 +587,17 @@ class CheckFieldsDefaultTests(unittest.TestCase):
         self.assertNotIn("Plan-doc", flag_fields(flags))
         self.assertNotIn("Lesson", flag_fields(flags))
 
+    def test_require_forward_false_skips_plan_doc_and_lesson_duplicates(self) -> None:
+        body = f"Plan-doc: {DOC_URL}\nPlan-doc: {DOC_URL}\nLesson: {LESSON_URL}\nLesson: {LESSON_URL}\n"
+        flags = check_fields(body, require_forward=False)
+        self.assertEqual(flags, [])
+
+    def test_require_forward_false_keeps_cap_duplicate_warning(self) -> None:
+        body = f"Cap+1: {NOTE_URL}\nCap+1: {NOTE_URL}\n"
+        flags = check_fields(body, require_forward=False)
+        self.assertEqual(flag_fields(flags), ["Cap+1"])
+        self.assertTrue(all("Duplicate" in finding.rule for finding in flags))
+
 
 class RuleMessageTests(unittest.TestCase):
     def test_warnings_never_quote_body_text(self) -> None:
@@ -500,6 +637,31 @@ class PlantedFixtureTests(unittest.TestCase):
         findings = check_fields(record["body"])
         self.assertIn("Lesson", flag_fields(findings))
         self.assertNotIn("Plan-doc", flag_fields(findings))
+
+
+class TemplateExampleTests(unittest.TestCase):
+    """Uncommenting an example line must leave a valid field line, value only."""
+
+    TEMPLATES = (
+        REPO_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md",
+        REPO_ROOT / "docs" / "shared" / "hub-pull-request-template.md",
+    )
+    EXAMPLES = (
+        "Review-round: N/cap",
+        "Cap+1: https://linear.app/<org>/issue/<KEY-N>#comment-<id>",
+        "Tom-decision: https://linear.app/<org>/issue/<KEY-N>#comment-<id>",
+    )
+
+    def test_example_lines_carry_only_the_value(self) -> None:
+        for path in self.TEMPLATES:
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for example in self.EXAMPLES:
+                self.assertIn(example, lines, f"{path.name}: {example}")
+
+    def test_comment_tells_author_to_copy_lines_outside(self) -> None:
+        for path in self.TEMPLATES:
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("outside this comment", text, path.name)
 
 
 class FixturePiiScanTests(unittest.TestCase):
