@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -26,6 +27,7 @@ WARNING_PREFIX = "::warning title=Exact-SHA verdict::"
 REPORTER_CHECK_NAME = "exact-sha-verdict"
 EXCLUDED_NAME_MARKERS = ("Cursor Approval Agent", "Cursor Security Agent")
 BAD_CONCLUSIONS = frozenset({"failure", "cancelled", "skipped"})
+WARN_CONCLUSIONS = frozenset({"timed_out", "action_required", "startup_failure"})
 FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
 RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 RESULT_RANK = {"pass": 0, "pending": 1, "fail": 2}
@@ -59,9 +61,12 @@ def glob_match(pattern: str, path: str) -> bool:
 def filter_matches(path_filter: dict, changed_files: list[str]) -> bool:
     paths = path_filter.get("paths") or []
     paths_ignore = path_filter.get("paths_ignore") or []
+    positives = [p for p in paths if not p.startswith("!")]
+    negatives = [p for p in paths if p.startswith("!")]
     for path in changed_files:
-        included = not paths or any(glob_match(p, path) for p in paths)
-        ignored = any(glob_match(p, path) for p in paths_ignore)
+        included = any(glob_match(p, path) for p in positives) if positives else not negatives
+        ignored = (any(glob_match(p, path) for p in paths_ignore)
+                   or any(glob_match(p[1:], path) for p in negatives))
         if included and not ignored:
             return True
     return False
@@ -106,7 +111,9 @@ def _independence_gate(comment: dict | None, policy: dict) -> tuple[str, list[st
 
 
 def _excluded_check_name(name: str) -> bool:
-    return name == REPORTER_CHECK_NAME or any(m in name for m in EXCLUDED_NAME_MARKERS)
+    if name == REPORTER_CHECK_NAME or any(m in name for m in EXCLUDED_NAME_MARKERS):
+        return True
+    return name.endswith((f"/{REPORTER_CHECK_NAME}.yml", f"/{REPORTER_CHECK_NAME}.yaml"))
 
 
 def _run_indexes(workflow_runs: list[dict]) -> tuple[dict, dict]:
@@ -150,19 +157,66 @@ def _kept_checks(snapshot: dict, head_sha: object) -> tuple[list[dict], list[str
             kept.append(dict(check, event=None))
             continue
         if run.get("event") == "pull_request":
-            kept.append(dict(check, event="pull_request"))
+            kept.append(dict(check, event="pull_request", run_id=run.get("id")))
     return kept, warnings
 
 
-def _checks_gate(kept: list[dict], unjoinable: list[str]) -> str:
-    statuses = []
-    for check in kept:
-        if check.get("status") != "completed":
+def _run_level_status(snapshot: dict, head_sha: object,
+                      kept: list[dict]) -> tuple[list[str], list[str]]:
+    """pull_request runs that produced no kept check run still gate (c):
+    failure/cancelled/skipped fail, unfinished runs stay pending.
+    timed_out/action_required/startup_failure only warn."""
+    pr_checks = [check for check in kept if check.get("event") == "pull_request"]
+    covered_suites = {check.get("check_suite_id") for check in pr_checks}
+    covered_runs = {check.get("run_id") for check in pr_checks}
+    statuses: list[str] = []
+    warnings: list[str] = []
+    for run in snapshot.get("workflow_runs") or []:
+        if run.get("event") != "pull_request" or run.get("head_sha") != head_sha:
+            continue
+        if _excluded_check_name(run.get("path") or ""):
+            continue
+        conclusion = run.get("conclusion")
+        has_checks = (run.get("check_suite_id") in covered_suites
+                      or run.get("id") in covered_runs)
+        if has_checks:
+            if conclusion in BAD_CONCLUSIONS or conclusion in WARN_CONCLUSIONS:
+                warnings.append(
+                    f"pull_request run {run.get('path')} concluded {conclusion}; "
+                    f"its kept checks decide (c)"
+                )
+            continue
+        if run.get("status") != "completed":
             statuses.append("pending")
-        elif check.get("conclusion") in BAD_CONCLUSIONS:
+        elif conclusion in BAD_CONCLUSIONS:
             statuses.append("fail")
-        else:
-            statuses.append("pass")
+            warnings.append(
+                f"pull_request run {run.get('path')} concluded {conclusion} "
+                f"with no check runs on head; failing (c)"
+            )
+        elif conclusion in WARN_CONCLUSIONS:
+            warnings.append(
+                f"pull_request run {run.get('path')} concluded {conclusion} "
+                f"with no check runs on head"
+            )
+    return statuses, warnings
+
+
+def _check_status(check: dict) -> tuple[str, str | None]:
+    conclusion = check.get("conclusion")
+    if check.get("status") != "completed":
+        return "pending", None
+    if conclusion in BAD_CONCLUSIONS:
+        return "fail", None
+    if conclusion in WARN_CONCLUSIONS:
+        return "pass", f"check {check.get('name')!r} concluded {conclusion}"
+    return "pass", None
+
+
+def _checks_gate(kept: list[dict], unjoinable: list[str],
+                 run_statuses: list[str]) -> str:
+    statuses = [_check_status(check)[0] for check in kept]
+    statuses.extend(run_statuses)
     if unjoinable:
         statuses.append("fail")
     return max(statuses, key=RESULT_RANK.get, default="pass")
@@ -211,7 +265,11 @@ def evaluate(snapshot: dict, policy: dict | None = None) -> dict:
     a_status, a_errors = _sha_gate(verdict, lint_errors, head_sha)
     b_status, b_errors = _independence_gate(comment, policy)
     kept, unjoinable = _kept_checks(snapshot, head_sha)
-    c_status = _checks_gate(kept, unjoinable)
+    run_statuses, run_warnings = _run_level_status(snapshot, head_sha, kept)
+    c_status = _checks_gate(kept, unjoinable, run_statuses)
+    warnings = unjoinable + run_warnings
+    warnings.extend(warning for check in kept
+                    if (warning := _check_status(check)[1]) is not None)
     skips = _path_filter_skips(snapshot, head_sha)
     result = max((a_status, b_status, c_status), key=RESULT_RANK.get)
     return {
@@ -228,7 +286,7 @@ def evaluate(snapshot: dict, policy: dict | None = None) -> dict:
         "verdict": _verdict_summary(verdict),
         "checks": {"kept": kept},
         "path_filter_skips": skips,
-        "warnings": unjoinable,
+        "warnings": warnings,
     }
 
 
@@ -259,6 +317,17 @@ def format_text(report: dict) -> str:
     return "\n".join(lines)
 
 
+def _write_step_summary(text: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("```\n" + text + "\n```\n")
+    except OSError as err:
+        print(f"{WARNING_PREFIX}cannot write GITHUB_STEP_SUMMARY: {err}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="PR snapshot JSON from collect_exact_sha_snapshot.py")
@@ -269,14 +338,19 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(snapshot, dict):
             raise ValueError("snapshot must be a JSON object")
         report = evaluate(snapshot)
-    except (OSError, ValueError, KeyError, TypeError) as err:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         print(f"{WARNING_PREFIX}cannot evaluate snapshot {args.snapshot}: {err}")
-        if args.json:
-            print(json.dumps({"result": "fail", "error": str(err)}))
-        else:
-            print("result: fail")
+        print(json.dumps({"result": "fail", "error": str(err)}) if args.json
+              else "result: fail")
+        _write_step_summary(f"exact-sha-verdict: cannot evaluate snapshot {args.snapshot}\n"
+                            f"result: fail\n{err}")
         return 0
-    print(json.dumps(report, indent=2) if args.json else format_text(report))
+    text = format_text(report)
+    if report["result"] == "fail":
+        print(f"{WARNING_PREFIX}result: fail for {report.get('repo')}#{report.get('pr')}",
+              file=sys.stderr)
+    print(json.dumps(report, indent=2) if args.json else text)
+    _write_step_summary(text)
     return 0
 
 

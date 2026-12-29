@@ -153,7 +153,7 @@ def parse_path_filters(text: str) -> dict:
 
 def sanitize_comment(comment: dict) -> dict:
     body = comment.get("body") or ""
-    lines = body.splitlines()
+    lines = body.strip().splitlines()
     first = lines[0].strip() if lines else ""
     kept: list[str] = []
     if first.startswith("Verdict:"):
@@ -161,7 +161,9 @@ def sanitize_comment(comment: dict) -> dict:
         seen: set[str] = set()
         for line in lines:
             for label in INDEP_LABELS:
-                if line.startswith(label) and label not in seen:
+                if label in seen:
+                    continue
+                if line.lower().startswith(label.lower()):
                     kept.append(line)
                     seen.add(label)
     return {"id": comment.get("id"), "created_at": comment.get("created_at"),
@@ -258,7 +260,7 @@ def collect_snapshot(repo: str, pr: int, sanitize: bool = False, runner=_run_gh)
     head_sha = pr_payload["head"]["sha"]
     base_ref = pr_payload["base"]["ref"]
     raw_comments = gh_api_paginate(f"repos/{repo}/issues/{pr}/comments", runner=runner)
-    raw_checks = gh_api_paginate(f"repos/{repo}/commits/{head_sha}/check-runs",
+    raw_checks = gh_api_paginate(f"repos/{repo}/commits/{head_sha}/check-runs?filter=all",
                                  key="check_runs", runner=runner)
     raw_runs = gh_api_paginate(f"repos/{repo}/actions/runs?head_sha={head_sha}",
                                key="workflow_runs", runner=runner)

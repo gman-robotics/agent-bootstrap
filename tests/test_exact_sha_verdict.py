@@ -11,10 +11,12 @@ import contextlib
 import copy
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).parent.parent
 if sys.path[:1] != [str(REPO_ROOT)]:
@@ -86,6 +88,21 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
 
 def planted_report(name: str) -> dict:
     return esv.evaluate(load_fixture(PLANTED_DIR, name))
+
+
+def workflow_run(run_id: int = 1001, suite: int = 101,
+                 path: str = ".github/workflows/ci.yml", event: str = "pull_request",
+                 status: str = "completed", conclusion: str = "success") -> dict:
+    return {"id": run_id, "check_suite_id": suite, "path": path, "event": event,
+            "head_sha": HEAD, "created_at": "2026-12-27T04:59:00Z",
+            "status": status, "conclusion": conclusion}
+
+
+def actions_check(name: str = "unit", suite: int = 101, status: str = "completed",
+                  conclusion: str = "success") -> dict:
+    return {"name": name, "head_sha": HEAD, "status": status, "conclusion": conclusion,
+            "app_slug": "github-actions", "check_suite_id": suite,
+            "details_url": f"https://github.com/o/r/actions/runs/{suite}/job/1"}
 
 
 class ReplayTests(unittest.TestCase):
@@ -299,6 +316,91 @@ class PlantedCheckTests(unittest.TestCase):
         self.assertEqual(report["c"], "pass")
 
 
+class RunLevelCheckTests(unittest.TestCase):
+    def test_bad_run_without_check_runs_fails_c_and_warns(self):
+        for conclusion in sorted(esv.BAD_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                snap = base_snapshot(workflow_runs=[workflow_run(conclusion=conclusion)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "fail")
+                self.assertEqual(report["result"], "fail")
+                self.assertTrue(any(conclusion in w and "no check runs" in w
+                                    for w in report["warnings"]), report["warnings"])
+
+    def test_unfinished_run_without_check_runs_is_pending(self):
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                snap = base_snapshot(workflow_runs=[
+                    workflow_run(status=status, conclusion=None)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "pending")
+                self.assertEqual(report["result"], "pending")
+
+    def test_run_with_check_runs_does_not_add_no_check_runs_warning(self):
+        snap = base_snapshot(check_runs=[actions_check()],
+                             workflow_runs=[workflow_run()])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "pass")
+        self.assertEqual(report["warnings"], [])
+
+    def test_warn_conclusions_warn_without_failing(self):
+        for conclusion in ("timed_out", "action_required", "startup_failure"):
+            with self.subTest(conclusion=conclusion):
+                snap = base_snapshot(
+                    check_runs=[actions_check(conclusion=conclusion)],
+                    workflow_runs=[workflow_run(conclusion=conclusion)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "pass")
+                self.assertEqual(report["result"], "pass")
+                self.assertTrue(any(conclusion in w for w in report["warnings"]),
+                                report["warnings"])
+
+    def test_run_warn_conclusion_without_check_runs_warns_not_fails(self):
+        for conclusion in ("timed_out", "action_required", "startup_failure"):
+            with self.subTest(conclusion=conclusion):
+                snap = base_snapshot(workflow_runs=[workflow_run(conclusion=conclusion)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "pass")
+                self.assertTrue(any(conclusion in w for w in report["warnings"]),
+                                report["warnings"])
+
+    def test_bad_push_run_without_check_runs_is_ignored(self):
+        snap = base_snapshot(workflow_runs=[workflow_run(event="push", conclusion="failure")])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "pass")
+        self.assertEqual(report["warnings"], [])
+
+    def test_excluded_reporter_run_does_not_fail(self):
+        snap = base_snapshot(workflow_runs=[
+            workflow_run(path=".github/workflows/exact-sha-verdict.yml", conclusion="failure")])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "pass")
+        self.assertEqual(report["warnings"], [])
+
+    def test_bad_run_on_other_sha_is_ignored(self):
+        run = workflow_run(conclusion="failure")
+        run["head_sha"] = OTHER
+        report = esv.evaluate(base_snapshot(workflow_runs=[run]))
+        self.assertEqual(report["c"], "pass")
+        self.assertEqual(report["warnings"], [])
+
+    def test_bad_run_wins_over_pending_run(self):
+        snap = base_snapshot(workflow_runs=[
+            workflow_run(conclusion="failure"),
+            workflow_run(run_id=1002, suite=102, status="queued", conclusion=None)])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "fail")
+        self.assertEqual(report["result"], "fail")
+
+    def test_run_conclusion_failure_with_green_check_warns_not_fails(self):
+        snap = base_snapshot(check_runs=[actions_check()],
+                             workflow_runs=[workflow_run(conclusion="failure")])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "pass")
+        self.assertTrue(any("failure" in w for w in report["warnings"]),
+                        report["warnings"])
+
+
 class PathFilterTests(unittest.TestCase):
     def test_matched_filter_has_no_skip_line(self):
         report = planted_report("path-filter-matched")
@@ -346,6 +448,17 @@ class PathFilterTests(unittest.TestCase):
         filt = {"paths": [], "paths_ignore": ["docs/**"]}
         self.assertTrue(esv.filter_matches(filt, ["src/main.py"]))
         self.assertFalse(esv.filter_matches(filt, ["docs/readme.md"]))
+
+    def test_negated_pattern_never_positively_includes(self):
+        filt = {"paths": ["!docs/**"], "paths_ignore": []}
+        self.assertFalse(esv.filter_matches(filt, ["src/main.py"]))
+        self.assertFalse(esv.filter_matches(filt, ["docs/readme.md"]))
+
+    def test_negation_excludes_matching_file_but_keeps_other_includes(self):
+        filt = {"paths": ["src/**", "!src/generated/**"], "paths_ignore": []}
+        self.assertFalse(esv.filter_matches(filt, ["src/generated/api.py"]))
+        self.assertTrue(esv.filter_matches(filt, ["src/main.py"]))
+        self.assertTrue(esv.filter_matches(filt, ["src/generated/api.py", "src/main.py"]))
 
 
 class CliTests(unittest.TestCase):
@@ -408,6 +521,82 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("result: pending", out)
 
+    def test_fail_result_prints_warning_line(self):
+        code, out, err = run_cli(str(PLANTED_DIR / "red-check.json"))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Exact-SHA verdict::result: fail", out + err)
+
+    def test_fail_json_prints_warning_line(self):
+        code, out, err = run_cli(str(PLANTED_DIR / "stale-sha.json"), "--json")
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Exact-SHA verdict::result: fail", out + err)
+
+    def test_pass_and_pending_do_not_print_result_warning(self):
+        code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("::warning title=Exact-SHA verdict::result:", out + err)
+        code, out, err = run_cli(str(PLANTED_DIR / "pending-check.json"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("::warning title=Exact-SHA verdict::result:", out + err)
+
+    def test_report_written_to_step_summary_when_env_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
+            self.assertEqual(code, 0)
+            text = summary.read_text(encoding="utf-8")
+            self.assertIn("exact-sha-verdict", text)
+            self.assertIn("result: pass", text)
+            self.assertIn(SKIP_LINE, text)
+
+    def test_json_mode_writes_text_report_to_step_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                code, out, err = run_cli(str(REPLAY_DIR / "packet-96.json"), "--json")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["result"], "pass")
+            self.assertIn("result: pass", summary.read_text(encoding="utf-8"))
+
+    def test_no_step_summary_write_without_env(self):
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
+        self.assertEqual(code, 0)
+        self.assertIn("result: pass", out)
+
+    def test_cli_exits_zero_on_malformed_snapshot_attribute_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps(dict(base_snapshot(), comments="not-a-list")),
+                           encoding="utf-8")
+            code, out, err = run_cli(str(bad))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Exact-SHA verdict::", out + err)
+        self.assertIn("result: fail", out)
+
+    def test_cli_exits_zero_on_unhashable_check_suite_type_error(self):
+        bad_check = dict(actions_check(), check_suite_id=[101])
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps(dict(base_snapshot(), check_runs=[bad_check])),
+                           encoding="utf-8")
+            code, out, err = run_cli(str(bad))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Exact-SHA verdict::", out + err)
+        self.assertIn("result: fail", out)
+
+    def test_cli_exits_zero_on_non_dict_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps(dict(base_snapshot(), comments=[None])),
+                           encoding="utf-8")
+            code, out, err = run_cli(str(bad))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Exact-SHA verdict::", out + err)
+        self.assertIn("result: fail", out)
+
 
 class WorkflowFileTests(unittest.TestCase):
     def setUp(self):
@@ -418,7 +607,8 @@ class WorkflowFileTests(unittest.TestCase):
         self.assertNotIn("branches/protection", self.text)
         self.assertNotIn("enforce_admins", self.text)
         self.assertNotIn("required_status_checks", self.text)
-        self.assertIn("continue-on-error: true", self.text)
+        job_block = self.text.split("exact-sha-verdict:", 1)[1].split("steps:", 1)[0]
+        self.assertIn("continue-on-error: true", job_block)
 
     def test_trigger_permissions_and_job_name(self):
         self.assertIn("pull_request", self.text)
@@ -440,6 +630,35 @@ class WorkflowFileTests(unittest.TestCase):
         collect_at = self.text.index("collect_exact_sha_snapshot.py")
         eval_at = self.text.index("exact_sha_verdict.py")
         self.assertLess(collect_at, eval_at)
+
+    def test_issue_comment_trigger_created_and_edited(self):
+        on_block = self.text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("pull_request:", on_block)
+        self.assertIn("issue_comment:", on_block)
+        comment_block = on_block.split("issue_comment:", 1)[1]
+        self.assertIn("types: [created, edited]", comment_block)
+
+    def test_job_runs_only_for_verdict_comments_on_pull_requests(self):
+        self.assertIn("github.event_name == 'pull_request'", self.text)
+        self.assertIn("github.event.issue.pull_request", self.text)
+        self.assertIn("contains(github.event.comment.body, 'Verdict:')", self.text)
+        if_at = self.text.index("    if: ")
+        job_body_at = self.text.index("    runs-on:")
+        self.assertLess(if_at, job_body_at)
+
+    def test_issue_comment_pr_number_from_issue(self):
+        self.assertIn("github.event.issue.number", self.text)
+        self.assertIn("github.event.pull_request.number", self.text)
+
+    def test_issue_comment_checks_out_default_branch(self):
+        self.assertIn("github.event_name == 'issue_comment' &&", self.text)
+        self.assertIn("github.event.repository.default_branch", self.text)
+        self.assertIn("github.event.pull_request.head.sha", self.text)
+        self.assertNotIn("GITHUB_SHA", self.text)
+
+    def test_step_summary_wired_to_evaluator(self):
+        eval_block = self.text.split("Evaluate exact-SHA verdict", 1)[1]
+        self.assertIn("GITHUB_STEP_SUMMARY", eval_block)
 
 
 class CollectorSanitizeTests(unittest.TestCase):
@@ -483,6 +702,40 @@ class CollectorSanitizeTests(unittest.TestCase):
                    "body": "Verdict: APPROVE @abc (round 9/2, grok-4.7 high)\ntrailing text"}
         clean = collector.sanitize_comment(comment)
         self.assertEqual(clean["body"], "Verdict: APPROVE @abc (round 9/2, grok-4.7 high)")
+
+    def test_sanitize_accepts_verdict_after_leading_blank_lines(self):
+        body = "\n \n\t\n" + verdict_body(HEAD)
+        comment = {"id": 4, "created_at": "2026-12-27T05:00:00Z", "body": body}
+        clean = collector.sanitize_comment(comment)
+        self.assertIsNotNone(rp.parse_verdict(clean["body"]))
+        self.assertTrue(clean["body"].splitlines()[0].startswith("Verdict:"))
+        self.assertEqual(rp.lint_independence(rp.load_policy(), clean["body"]), [])
+
+    def test_sanitize_matches_independence_labels_case_insensitively(self):
+        body = (
+            f"Verdict: APPROVE @{HEAD} (round 1/2, grok-4.7 high)\n"
+            "implementer-model: qwen/qwen4-max\n"
+            "IMPLEMENTER-SESSION: impl-1\n"
+            "Review-Session: rev-1\n"
+            "trailing prose"
+        )
+        comment = {"id": 6, "created_at": "2026-12-27T05:00:00Z", "body": body}
+        clean = collector.sanitize_comment(comment)
+        self.assertEqual(clean["body"], "\n".join(body.splitlines()[:4]))
+        self.assertEqual(rp.lint_independence(rp.load_policy(), clean["body"]), [])
+
+    def test_sanitize_keeps_first_matching_label_case_insensitive(self):
+        body = (
+            f"Verdict: APPROVE @{HEAD} (round 1/2, grok-4.7 high)\n"
+            "implementer-model: first-model\n"
+            "Implementer-Model: second-model\n"
+            "Implementer-Session: impl-1\n"
+            "Review-Session: rev-1"
+        )
+        comment = {"id": 7, "created_at": "2026-12-27T05:00:00Z", "body": body}
+        clean = collector.sanitize_comment(comment)
+        self.assertEqual(clean["body"],
+                         "\n".join(body.splitlines()[i] for i in (0, 1, 3, 4)))
 
 
 WORKFLOW_YAML = """name: Filtered
@@ -590,10 +843,6 @@ class EvaluateShapeTests(unittest.TestCase):
         self.assertEqual(snap, before)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CollectorIntegrationTests(unittest.TestCase):
     def test_collect_snapshot_joins_runs_and_lists_unrun_path_filters(self):
         head = HEAD
@@ -623,6 +872,7 @@ class CollectorIntegrationTests(unittest.TestCase):
                     "user": {"login": "someone"},
                 }]
             if "/check-runs" in target:
+                self.assertIn("filter=all", target)
                 return {"check_runs": [{
                     "name": "unit",
                     "head_sha": head,
@@ -732,3 +982,7 @@ class CollectorIntegrationTests(unittest.TestCase):
                 self.assertTrue(data["sanitize"])
         finally:
             collector.collect_snapshot = original
+
+
+if __name__ == "__main__":
+    unittest.main()
