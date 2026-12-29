@@ -57,3 +57,17 @@ Gates:
 
 - [ ] Tests or verify skill run recorded above
 - [ ] PR body matches `standards-<repo>` when that skill exists in this repo
+
+## Process fields
+
+<!-- GMA-783 advisory process fields (scripts/pr_body_fields.py). Report-only: warnings never fail the job. Fill Plan-doc and Lesson on every new PR. -->
+
+Plan-doc:
+<!-- Linear document URL: https://linear.app/<org>/document/<slug> — the plan must exist before the first commit -->
+
+Lesson:
+<!-- A lesson link (https URL with a path) or `none: <reason>` with a real reason -->
+
+<!-- Review-round: N/cap — write the current review round and the tier cap so CI can check Cap+1.
+Cap+1: https://linear.app/<org>/issue/<KEY-N>#comment-<id> — required when the round is over the cap; the Linear CoS note must be on this PR's Linear ticket.
+Tom-decision: https://linear.app/<org>/issue/<KEY-N>#comment-<id> — one distinct Linear comment link for each distinct card id cited in the body; it may be on another ticket. -->

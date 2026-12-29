@@ -104,6 +104,17 @@ Local build runtime: N/A (no build step)
 
 Measure both on the local machine in the same session; the baseline is the same command on origin/main. `N/A (docs-only)` is allowed on both lines; `N/A (no build step)` only on the build line. The blocking CI step `PR body runtime (GMA-760)` runs `scripts/check_pr_body_runtime.py`: a runtime more than 25% over baseline, or over the repo budget in `docs/shared/policy/runtime-budget.json`, fails the PR. A `null` budget means the 25% rule only; `tmg-wiki` is exempt.
 
+## Process fields in the PR body (GMA-783)
+
+The hub template ends with a `## Process fields` section. The advisory check `scripts/advisory_pr_body_format.py` reads only the PR body and warns; it never fails the job.
+
+- `Plan-doc:` — a Linear document URL (`https://linear.app/<org>/document/<slug>`). Required on every new PR, including T0 and `Linear: N/A` PRs.
+- `Lesson:` — a lesson link (an https URL with a path) or `none: <reason>` with a real reason. Required on every new PR.
+- `Review-round: N/cap` — write the current round so CI can require `Cap+1:` when the round is over the cap. The `Cap+1:` value is a Linear comment URL on the PR's Linear ticket.
+- `Tom-decision:` — one distinct Linear comment URL for each distinct card id (`t<N>u`, `t<N>s<N>`) cited in the body. The decision record may be on another ticket.
+
+Replay saved PR records with `python3 scripts/advisory_pr_body_format.py --replay records.json`. Replay skips `Plan-doc:` and `Lesson:` for PRs merged before the rollout (`2026-12-29T07:00:00Z`, override with `--rollout`); it always checks `Cap+1:` and `Tom-decision:`. Findings come in a stable order: duplicate-line warnings first, then `Plan-doc`, `Lesson`, `Cap+1`, `Tom-decision`. `--expect FILE` names the records it covers (`{"repo#N": ["Cap+1"]}`); `mismatch` counts only those records, so without `--expect` the summary always has `mismatch=0`. A repo that copies `advisory_pr_body_format.py` must also copy `pr_body_fields.py`, `pr_body_replay.py`, and `markdown_sections.py`.
+
 ## Issue templates and labels
 
 Before writing `.github/ISSUE_TEMPLATE/*`, list labels the repo actually has (`gh label list` or API). **Omit** a `labels:` key in a form when the label does not exist — GitHub rejects unknown labels. Add a question issue form only when a `question` label exists.
