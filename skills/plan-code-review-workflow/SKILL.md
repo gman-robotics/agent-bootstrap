@@ -1,7 +1,7 @@
 ---
 name: plan-code-review-workflow
 description: "This skill should be used for any non-trivial task touching more than one file or with user-facing impact. It is the default development workflow for all significant features, refactors, bugfixes, or changes. Runs a Plan -> Code -> Review -> Iterate -> Finalize cycle with dynamic role switching between Software Architect, Software Engineer, and QA Critical Reviewer. Enforces TDD, expert review via expert-pr-review, and user approval gates before committing or pushing."
-version: 1.0.2
+version: 1.0.3
 ---
 
 # plan-code-review-workflow.md
@@ -114,6 +114,10 @@ This is the default process for any non-trivial task. It enforces the "Plan firs
 
 **Limit**: the review cap in `docs/shared/review-autonomy-policy.md` before escalating to Architect for plan adjustment (rare).
 
+#### Post-APPROVE re-stamp
+
+Canonical rule: `docs/shared/review-autonomy-policy.md#post-approve-re-stamp` (Tier 1 round, does not count as `cap+1`; exact head SHA, reviewed diff range, independence labels, and locked close-out phrase in the verdict comment; merge approval authority unchanged; `REVISE` or a second re-stamp stops and escalates to `<coordinator>`). It applies only after a Round 2 (base cap = 2) `APPROVE` when the only later change fixes a failing CI check with a small diff and no logic change. This reconciles with the Phase 2.75/3 handback rule: a red or missing `ub-gates` check before APPROVE is a gate miss, handed back without a review round; the re-stamp covers only a small, no-logic CI fix after that APPROVE. **Pending code support:** `scripts/review_policy.py` (`check-round`) and `scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp action; until that code support lands, existing `check-round` output still governs mechanically.
+
 ### Phase 5: FINALIZE & KNOWLEDGE CAPTURE
 1. **QA Approves** — "This looks great. Approved!"
 2. **Engineer Final Touches**
@@ -148,4 +152,4 @@ Agent (Architect): "Understood. Loading context... [reads memory-bank + manifest
 
 This workflow guarantees high-quality, well-documented, reviewed output every time.
 
-**Last updated**: 2026-10-03 | Integrates global rules + expert-pr-review + memory-bank protocol.
+**Last updated**: 2026-12-29 | Integrates global rules + expert-pr-review + memory-bank protocol + post-APPROVE re-stamp rule.

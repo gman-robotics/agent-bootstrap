@@ -1,27 +1,31 @@
 {
-  "captured_at": "2026-12-23T06:39:55.072442+00:00",
+  "captured_at": "2026-12-29T23:17:37.199898+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
-  "case_name": "skill-structure-check",
-  "description": "Mechanical structure/provenance check for skills/correct/SKILL.md (pstack 0.15.9 port).",
+  "case_name": "caught-twice-to-ci-pin",
+  "description": "Pins the sanitized caught-twice-to-CI rule text in skills/correct/SKILL.md: the lane owner asks the pm-agent for a T1 ticket, and the item stays open until the mechanical check is on main.",
   "exit_code": 0,
   "expected": {
     "exit_code": 0,
     "stdout_contains": [
-      "OK: correct"
+      "OK: correct caught-twice-to-ci pin"
     ]
   },
-  "fixture": "skills/correct/fixtures/skill-structure-check",
+  "fixture": "skills/correct/fixtures/caught-twice-to-ci-pin",
   "input": {
     "command": [
       "python3",
-      "scripts/validate_pstack_skill.py",
-      "correct"
+      "-c",
+      "import sys\nfrom pathlib import Path\ntext = Path(\"skills/correct/SKILL.md\").read_text(encoding=\"utf-8\")\nfor p in sys.argv[1:]:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: correct caught-twice-to-ci pin\")",
+      "When a cold review catches the same mistake class twice, the caught-twice-to-CI rule applies",
+      "the `<implementer-agent>` lane owner asks the `<pm-agent>` to open a T1 ticket for the mechanical check",
+      "docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule",
+      "the item stays open until the check is on main (caught-twice-to-CI rule)"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "2e3ad62de74f61d6268ff53b2f131c13e70b6eabb6afd5341e26fa3bfe8187dd",
+  "skill_sha256": "ad398be7c655fae819da80ea6e1a90645a81c8f230c36af150c56406ac3d9e1a",
   "stderr_tail": "",
-  "stdout_tail": "OK: correct\n",
+  "stdout_tail": "OK: correct caught-twice-to-ci pin\n",
   "verdict": "pass"
 }

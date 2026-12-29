@@ -1,6 +1,6 @@
 {
   "name": "skill-structure-check",
-  "description": "Structure and rule-text check for skills/project-carry-through/SKILL.md (GMA-86 standing rule skill).",
+  "description": "Structure and rule-text check for skills/project-carry-through/SKILL.md (standing rule skill).",
   "input": {
     "command": [
       "python3",
@@ -12,12 +12,12 @@
       "Never skip a safety rule",
       "blocker-walkthrough",
       "asd-ste100-writing",
-      "Use this when a project or plan was agreed with Tom, and you must decide whether to ask him a question or keep working.",
+      "Use this when a project or plan was agreed with the `<owner>`, and you must decide whether to ask a question or keep working.",
       "(sign in, an access key, a payment, or approval of a decision that is on hold)",
-      "Do not ask Tom:",
+      "Do not ask the `<owner>`:",
       "for confirmation of agreed work",
       "for a go on a step that the plan already approved",
-      "When a step is blocked by Tom, write the blocker in the blocker list"
+      "When a step is blocked by the `<owner>`, write the blocker in the blocker list"
     ],
     "cwd": "."
   },

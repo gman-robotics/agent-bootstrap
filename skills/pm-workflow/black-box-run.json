@@ -1,0 +1,33 @@
+{
+  "captured_at": "2026-12-29T23:17:36.055338+00:00",
+  "captured_by": "scripts/run_black_box_fixture.py",
+  "case_name": "skill-structure-check",
+  "description": "Structure and rule-text check for skills/pm-workflow/SKILL.md.",
+  "exit_code": 0,
+  "expected": {
+    "exit_code": 0,
+    "stdout_contains": [
+      "OK: pm-workflow"
+    ]
+  },
+  "fixture": "skills/pm-workflow/fixtures/skill-structure-check",
+  "input": {
+    "command": [
+      "python3",
+      "-c",
+      "import re, sys\nfrom pathlib import Path\nname, phrases = sys.argv[1], sys.argv[2:]\ntext = Path(\"skills/%s/SKILL.md\" % name).read_text(encoding=\"utf-8\")\nm = re.match(r\"---\\n(.*?)\\n---\\n\", text, re.S)\nassert m, \"missing frontmatter\"\nfm = m.group(1)\nassert re.search(r\"^name: %s$\" % re.escape(name), fm, re.M), \"frontmatter name must be \" + name\nassert re.search(r'^description: \".+\"$', fm, re.M), \"description must be one quoted line\"\nassert re.search(r\"^version: \\d+\\.\\d+\\.\\d+$\", fm, re.M), \"version missing\"\nfor marker in (\"**Purpose**\", \"**Trigger**\", \"Last updated: \"):\n    assert marker in text, \"missing \" + marker\nassert not re.search(r\"[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+\\d[\\d ().-]{8,}\\d|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\", text), \"email or phone found\"\nfor p in phrases:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: \" + name)",
+      "pm-workflow",
+      "## Fill in before use",
+      "`<pm-agent>` owns every write to `<tracker>`",
+      "Send it as priority/urgent so it wakes `<pm-agent>` now.",
+      "the `needs-owner-yes` label",
+      "applies only with explicit `<owner>` approval recorded on the ticket",
+      "Durable state lives in three places only"
+    ]
+  },
+  "mismatches": [],
+  "skill_sha256": "926bace003d59c9ba6d454fa035ad5efb3363dc21ef844dd82333ad8912e99a6",
+  "stderr_tail": "",
+  "stdout_tail": "OK: pm-workflow\n",
+  "verdict": "pass"
+}

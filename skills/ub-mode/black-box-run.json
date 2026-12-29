@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-10-30T21:19:51.751270+00:00",
+  "captured_at": "2026-12-29T23:17:37.117500+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/ub-mode/SKILL.md.",
@@ -15,7 +15,7 @@
     "command": [
       "python3",
       "-c",
-      "import re, sys\nfrom pathlib import Path\nname, phrases = sys.argv[1], sys.argv[2:]\ntext = Path(\"skills/%s/SKILL.md\" % name).read_text(encoding=\"utf-8\")\nm = re.match(r\"---\\n(.*?)\\n---\\n\", text, re.S)\nassert m, \"missing frontmatter\"\nfm = m.group(1)\nassert re.search(r\"^name: %s$\" % re.escape(name), fm, re.M), \"frontmatter name must be \" + name\nassert re.search(r'^description: \".+\"$', fm, re.M), \"description must be one quoted line\"\nassert re.search(r\"^version: \\d+\\.\\d+\\.\\d+$\", fm, re.M), \"version missing\"\nfor marker in (\"**Purpose**\", \"**Trigger**\", \"Last updated: \"):\n    assert marker in text, \"missing \" + marker\nassert not re.search(r\"[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+\\d[\\d ().-]{8,}\\d|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\", text), \"email or phone found\"\nfor p in phrases:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: \" + name)",
+      "import re, sys\nfrom pathlib import Path\nname, phrases = sys.argv[1], sys.argv[2:]\ntext = Path(\"skills/%s/SKILL.md\" % name).read_text(encoding=\"utf-8\")\nif name == \"ub-mode\":\n    text += Path(\"skills/ub-mode/references/gates-by-language.md\").read_text(encoding=\"utf-8\")\nm = re.match(r\"---\\n(.*?)\\n---\\n\", text, re.S)\nassert m, \"missing frontmatter\"\nfm = m.group(1)\nassert re.search(r\"^name: %s$\" % re.escape(name), fm, re.M), \"frontmatter name must be \" + name\nassert re.search(r'^description: \".+\"$', fm, re.M), \"description must be one quoted line\"\nassert re.search(r\"^version: \\d+\\.\\d+\\.\\d+$\", fm, re.M), \"version missing\"\nfor marker in (\"**Purpose**\", \"**Trigger**\", \"Last updated: \"):\n    assert marker in text, \"missing \" + marker\nassert not re.search(r\"[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+\\d[\\d ().-]{8,}\\d|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\", text), \"email or phone found\"\nfor p in phrases:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: \" + name)",
       "ub-mode",
       "Dryer, crapper, and mutator block by default (scripts/run_ub_gates_ci.sh, UB_GATES_ADVISORY=0).",
       "**do not** count as review rounds",
@@ -28,12 +28,15 @@
       "Find what is safe to remove; uncommitted work waits for a human decision",
       "Commit often in small ordered commits; each states **why**, **what**, and **how proved**",
       "references/gates-by-language.md",
-      "pstack-principles"
+      "pstack-principles",
+      "escalate them to the `<coordinator>`",
+      "### Dryer hygiene",
+      "or escalated to the `<coordinator>`"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "2c80dbab5adcc5361df187e1594b24e0cdb8dc53628d8eb5ec567523090c1529",
+  "skill_sha256": "2ffad35b2733896efe5cd7f828b71873f36a11f272d1bd790abe1196c09a29e5",
   "stderr_tail": "",
   "stdout_tail": "OK: ub-mode\n",
   "verdict": "pass"

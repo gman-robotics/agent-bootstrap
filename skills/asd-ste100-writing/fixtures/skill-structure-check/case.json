@@ -1,6 +1,6 @@
 {
   "name": "skill-structure-check",
-  "description": "Structure, rule-text and sentence-length check for skills/asd-ste100-writing/SKILL.md (GMA-86 standing rule skill).",
+  "description": "Structure, rule-text and sentence-length check for skills/asd-ste100-writing/SKILL.md (standing rule skill).",
   "input": {
     "command": [
       "python3",
@@ -13,7 +13,7 @@
       "Use \"must\" for a rule",
       "Give the answer or the action first",
       "Exception: use the exact technical term when no simple word is correct",
-      "for Tom or for project documents"
+      "for the `<owner>` or for project documents"
     ],
     "cwd": "."
   },

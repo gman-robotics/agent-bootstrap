@@ -1,6 +1,6 @@
 {
   "name": "skill-structure-check",
-  "description": "Structure and rule-text check for skills/blocker-walkthrough/SKILL.md (GMA-86 standing rule skill).",
+  "description": "Structure and rule-text check for skills/blocker-walkthrough/SKILL.md (standing rule skill).",
   "input": {
     "command": [
       "python3",
@@ -8,20 +8,20 @@
       "import re, sys\nfrom pathlib import Path\nname, phrases = sys.argv[1], sys.argv[2:]\ntext = Path(\"skills/%s/SKILL.md\" % name).read_text(encoding=\"utf-8\")\nm = re.match(r\"---\\n(.*?)\\n---\\n\", text, re.S)\nassert m, \"missing frontmatter\"\nfm = m.group(1)\nassert re.search(r\"^name: %s$\" % re.escape(name), fm, re.M), \"frontmatter name must be \" + name\nassert re.search(r'^description: \".+\"$', fm, re.M), \"description must be one quoted line\"\nassert re.search(r\"^version: \\d+\\.\\d+\\.\\d+$\", fm, re.M), \"version missing\"\nfor marker in (\"**Purpose**\", \"**Trigger**\", \"Last updated: \"):\n    assert marker in text, \"missing \" + marker\nassert not re.search(r\"[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+\\d[\\d ().-]{8,}\\d|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\", text), \"email or phone found\"\nfor p in phrases:\n    assert p in text, \"rule text missing: \" + p\nif name == \"asd-ste100-writing\":\n    body = text.split(\"\\n---\\n\", 1)[1]\n    for line in body.splitlines():\n        if line.startswith((\"#\", \"|\")) or not line.strip():\n            continue\n        for s in re.split(r\"(?<=[.?!])\\s+\", re.sub(r\"^(\\d+\\.|-)\\s+\", \"\", line.strip())):\n            assert len(re.findall(r\"[A-Za-z0-9'-]+\", s)) <= 25, \"sentence over 25 words: \" + s\nprint(\"OK: \" + name)",
       "blocker-walkthrough",
       "One blocker at a time",
-      "Do not explain blocker 2 until Tom answers blocker 1",
+      "Do not explain blocker 2 until the `<owner>` answers blocker 1",
       "END of the message",
       "asd-ste100-writing",
       "project-carry-through",
-      "What happens if Tom does not answer.",
+      "What happens if the `<owner>` does not answer.",
       "Do not hide risk. Do not push for a fast answer.",
       "autonomy Tier 3",
       "A Skip or silence is not an answer.",
-      "Only Piper writes to Linear.",
-      "version: 1.1.0",
+      "Only the `<pm-agent>` writes to the `<tracker>`.",
+      "version: 1.1.1",
       "Phase 2 — Manual actions",
       "keep the same card open",
       "go to Phase 2 in the same turn",
-      "The comment contains Tom's exact words"
+      "The comment contains the `<owner>`'s exact words"
     ],
     "cwd": "."
   },

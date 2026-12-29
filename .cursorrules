@@ -65,8 +65,8 @@ When any skill is triggered (see trigger conditions in skills/INDEX.md), read th
 - `ub-mode.md`                  → blocking by default (UB_GATES_ADVISORY=0). Run gates on new code before the PR (`bash scripts/ub_gates_container.sh`). Changed functions (crapper) and changed lines (dryer, mutator). Old debt does not block. A 20-minute mutator timeout is reported and does not block. No waiver.
 - `why.md`                      → why is X shaped this way
 - `project-carry-through.md`    → A project or plan is agreed; ask-or-continue decision
-- `blocker-walkthrough.md`      → "Walk me through the blockers"; "actions-decisions"; open decisions; a Morgan decision batch
-- `asd-ste100-writing.md`       → Any reply, report, ticket, or document for Tom or project documents
+- `blocker-walkthrough.md`      → "Walk me through the blockers"; "actions-decisions"; open decisions; a coordinator decision batch
+- `asd-ste100-writing.md`       → Any reply, report, ticket, or document for the owner or project documents
 
 - `compound.md`    → Capture a non-obvious verified lesson into docs/solutions
 - `compound-refresh.md`    → Refresh docs/solutions; no autofix delete
@@ -74,6 +74,24 @@ When any skill is triggered (see trigger conditions in skills/INDEX.md), read th
 - `strategy.md`    → Create or update STRATEGY.md
 - `lfg.md`    → Run the loop hands-off; do not merge unless granted
 - `training-phase-selection.md` → Choosing the next training phase or program family
+- `adversarial-review.md`       → new plan before implementation; non-trivial design fork or PR before merge recommendation; APPROVE/REVISE under the review autonomy policy
+- `bot-auditor-getting-started.md` → first conversation of a newly imported bot-auditor bot
+- `cos-getting-started.md`      → first conversation of a newly imported coordinator bot
+- `design-critic.md`            → reviewing UI, a screenshot, a mock, or a generated page; critique only
+- `karpathy-wiki-ingest.md`     → adding a URL, PDF, transcript, or text into the LLM wiki
+- `karpathy-wiki-lint-and-sync.md` → after wiki edits or on a hygiene pass
+- `karpathy-wiki-session-start.md` → start of any LLM wiki task, before reading or writing pages
+- `ops-trace-audit.md`          → ground-truth claim sweep on cadence or an ad-hoc wake
+- `pm-getting-started.md`       → first conversation of a newly imported project manager bot
+- `pm-workflow.md`              → merge, deploy, ticket, blocker, or scope change on a tracked project
+- `powerbuilding-wod-ops.md`    → wiring or repairing a powerbuilding program stack
+- `powerbuilding-wod-session.md` → live workout session against a powerbuilding program tree
+- `research-wiki-ingest.md`     → a research pass just finished; land findings in the wiki the same day
+- `route-choice.md`             → coordinator routes work or places a status, decision, or blocker
+- `ui-constraints.md`           → designing or reviewing interface work; anti-slop check
+- `visual-reference-board.md`   → a public page looks generic, or before a restyle
+- `workout-coach-product-principles.md` → designing a workout companion surface or tools-vs-model split
+- `writing-revision.md`         → drafting or revising prose in any format
 
 ## Key Principles
 

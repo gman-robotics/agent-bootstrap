@@ -1,8 +1,8 @@
 {
-  "captured_at": "2026-10-03T15:46:13.169498+00:00",
+  "captured_at": "2026-12-29T23:17:36.728334+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
-  "description": "Structure, rule-text and sentence-length check for skills/asd-ste100-writing/SKILL.md (GMA-86 standing rule skill).",
+  "description": "Structure, rule-text and sentence-length check for skills/asd-ste100-writing/SKILL.md (standing rule skill).",
   "exit_code": 0,
   "expected": {
     "exit_code": 0,
@@ -23,12 +23,12 @@
       "Use \"must\" for a rule",
       "Give the answer or the action first",
       "Exception: use the exact technical term when no simple word is correct",
-      "for Tom or for project documents"
+      "for the `<owner>` or for project documents"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "0ba995b707b6834a47236de64de3683c8512d15e54dbaab9d628f6f7ffcf1826",
+  "skill_sha256": "8450dbe3636cf10bd33fb9ef549c0054d98a2275fde2cce0e51cd0f5514df6d1",
   "stderr_tail": "",
   "stdout_tail": "OK: asd-ste100-writing\n",
   "verdict": "pass"

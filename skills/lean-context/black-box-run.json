@@ -1,8 +1,8 @@
 {
-  "captured_at": "2026-10-22T16:03:25.233122+00:00",
+  "captured_at": "2026-12-29T23:17:36.879395+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
-  "description": "Structure and key-phrase check for skills/lean-context/SKILL.md (GMA-351).",
+  "description": "Structure and key-phrase check for skills/lean-context/SKILL.md.",
   "exit_code": 0,
   "expected": {
     "exit_code": 0,
@@ -23,12 +23,16 @@
       "markitdown",
       "trafilatura",
       "targeted reads",
-      "summarize"
+      "summarize",
+      "No polling",
+      "Never filter away the evidence",
+      "Reuse what you already fetched this run",
+      "Measure (pilots)"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "722e101855acd9ce9529bbbbd3d6c3563b2705cf00d475e0c9e675319942d3f4",
+  "skill_sha256": "8019c36bb41278a2718f628fa9ba8f8406c2390dfbfb6a3cb158f1ce0cd84460",
   "stderr_tail": "",
   "stdout_tail": "OK: lean-context\n",
   "verdict": "pass"

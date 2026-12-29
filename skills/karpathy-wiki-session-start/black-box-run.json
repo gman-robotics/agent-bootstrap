@@ -1,0 +1,33 @@
+{
+  "captured_at": "2026-12-29T23:17:35.830921+00:00",
+  "captured_by": "scripts/run_black_box_fixture.py",
+  "case_name": "skill-structure-check",
+  "description": "Structure and rule-text check for skills/karpathy-wiki-session-start/SKILL.md.",
+  "exit_code": 0,
+  "expected": {
+    "exit_code": 0,
+    "stdout_contains": [
+      "OK: karpathy-wiki-session-start"
+    ]
+  },
+  "fixture": "skills/karpathy-wiki-session-start/fixtures/skill-structure-check",
+  "input": {
+    "command": [
+      "python3",
+      "-c",
+      "import re, sys\nfrom pathlib import Path\nname, phrases = sys.argv[1], sys.argv[2:]\ntext = Path(\"skills/%s/SKILL.md\" % name).read_text(encoding=\"utf-8\")\nm = re.match(r\"---\\n(.*?)\\n---\\n\", text, re.S)\nassert m, \"missing frontmatter\"\nfm = m.group(1)\nassert re.search(r\"^name: %s$\" % re.escape(name), fm, re.M), \"frontmatter name must be \" + name\nassert re.search(r'^description: \".+\"$', fm, re.M), \"description must be one quoted line\"\nassert re.search(r\"^version: \\d+\\.\\d+\\.\\d+$\", fm, re.M), \"version missing\"\nfor marker in (\"**Purpose**\", \"**Trigger**\", \"Last updated: \"):\n    assert marker in text, \"missing \" + marker\nassert not re.search(r\"[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+\\d[\\d ().-]{8,}\\d|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\", text), \"email or phone found\"\nfor p in phrases:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: \" + name)",
+      "karpathy-wiki-session-start",
+      "## Fill in before use",
+      "`raw/` is append-only for new sources; never rewrite existing raw files",
+      "Default to ingest-only unless explicitly asked to act",
+      "Every change to `<wiki-repo>` lands through a PR, never a direct push to main.",
+      "skills/karpathy-wiki-ingest/SKILL.md"
+    ],
+    "cwd": "."
+  },
+  "mismatches": [],
+  "skill_sha256": "86fbff6922cec6cf5e621328917e3ee513199b691ac85c769c463a8b1a4357d8",
+  "stderr_tail": "",
+  "stdout_tail": "OK: karpathy-wiki-session-start\n",
+  "verdict": "pass"
+}

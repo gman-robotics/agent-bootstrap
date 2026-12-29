@@ -272,7 +272,7 @@ New cross-skill invariants (spec-gate/clarify cards, stable task names, the opti
 ### lean-context
 **File**: `skills/lean-context/SKILL.md`  
 **Trigger**: Large logs, docs, HTML/PDF, or JSON blobs where full dumps would crowd the transcript.  
-**What it does**: Use `rg`, `jq`, `markitdown`, and `trafilatura` (via `scripts/box-tools.sh`) to extract only needed text; prefer targeted reads and file-backed summaries over pasting whole artifacts.
+**What it does**: Use `rg`, `jq`, `markitdown`, and `trafilatura` (via `scripts/box-tools.sh`) to extract only needed text; prefer targeted reads and file-backed summaries over pasting whole artifacts. Merged box operational rules: big connector/API results go to a file and get filtered with `jq`; ask narrowly with server-side filters first; search with `rg` instead of opening files; convert documents to text once; cap noisy command output; no polling; reuse this run's fetches; never filter away evidence fields (SHA, state, timestamp, URL). Pilots measure tool calls and bytes read against a baseline.
 
 ---
 
@@ -335,7 +335,7 @@ New cross-skill invariants (spec-gate/clarify cards, stable task names, the opti
 ### ub-mode
 **File**: `skills/ub-mode/SKILL.md`  
 **Trigger**: `/ub-mode`, "ub mode", or before APPROVE in `plan-code-review-workflow`, `expert-pr-review`, or `lfg` when changing supported application code.  
-**What it does**: Make it Work → Make it Right → Practice loop citing **pstack-principles** by name. Dryer, crapper, and mutator are blocking by default (`scripts/run_ub_gates_ci.sh`, `UB_GATES_ADVISORY=0`). Advisory mode is only `run_ub_gates_report.sh` or `UB_GATES_ADVISORY=1`. Scope is changed functions (crapper: changed functions at CRAP ≤ 10 are clean; other functions are crapper_debt, reported only) and changed lines (dryer: candidates ≥ 0.8 that overlap changed lines block, others are dryer_debt, reported only; fresh `.metrics/dry.edn`, GMA-411; mutator on changed lines, exit `3` = survivors) for Clojure, Java, Go, TypeScript, Rust, or Python. A blocking mutator skip is `skipped_mutator` and fails. A 20-minute mutator timeout is reported and does not block. Adapted from [unclebob/ub-mode](https://github.com/unclebob/ub-mode). See `docs/shared/ub-mode-practice.md`.
+**What it does**: Make it Work → Make it Right → Practice loop citing **pstack-principles** by name. Dryer, crapper, and mutator are blocking by default (`scripts/run_ub_gates_ci.sh`, `UB_GATES_ADVISORY=0`). Advisory mode is only `run_ub_gates_report.sh` or `UB_GATES_ADVISORY=1`. Scope is changed functions (crapper: changed functions at CRAP ≤ 10 are clean; other functions are crapper_debt, reported only) and changed lines (dryer: candidates ≥ 0.8 that overlap changed lines block, others are dryer_debt, reported only; fresh `.metrics/dry.edn`; mutator on changed lines, exit `3` = survivors) for Clojure, Java, Go, TypeScript, Rust, or Python. A blocking mutator skip is `skipped_mutator` and fails. A 20-minute mutator timeout is reported and does not block. Adapted from [unclebob/ub-mode](https://github.com/unclebob/ub-mode). See `docs/shared/ub-mode-practice.md`.
 
 ---
 
@@ -418,21 +418,21 @@ New cross-skill invariants (spec-gate/clarify cards, stable task names, the opti
 
 ### project-carry-through
 **File**: `skills/project-carry-through/SKILL.md`  
-**Trigger**: A project or plan is agreed with Tom, and you must decide whether to ask him a question or keep working.  
-**What it does**: Carry agreed projects to completion without Tom. Ask only for a new decision or a manual action. Choose safe, reversible options and log them. Write blockers in the blocker list. Keep every safety gate.
+**Trigger**: A project or plan is agreed with the owner, and you must decide whether to ask a question or keep working.  
+**What it does**: Carry agreed projects to completion without the owner. Ask only for a new decision or a manual action. Choose safe, reversible options and log them. Write blockers in the blocker list. Keep every safety gate.
 
 ---
 
 ### blocker-walkthrough
 **File**: `skills/blocker-walkthrough/SKILL.md`  
-**Trigger**: "Walk me through the blockers" (or the same request in other words); "actions-decisions"; Tom asks about open decisions; a Morgan decision batch.  
-**What it does**: Collect the decisions that wait on Tom and keep only the autonomy Tier 3 items. Bundle only uniform items. Show one decision card at a time (live facts, tradeoff, no-answer outcome, recommendation, then the options at the END). Log each answer to Linear through Piper in the same turn, then show the next decision. End with a live-checked list of the manual actions that only Tom can do.
+**Trigger**: "Walk me through the blockers" (or the same request in other words); "actions-decisions"; the owner asks about open decisions; a coordinator decision batch.  
+**What it does**: Collect the decisions that wait on the owner and keep only the autonomy Tier 3 items. Bundle only uniform items. Show one decision card at a time (live facts, tradeoff, no-answer outcome, recommendation, then the options at the END). Log each answer to the tracker through the project manager agent in the same turn, then show the next decision. End with a live-checked list of the manual actions that only the owner can do.
 
 ---
 
 ### asd-ste100-writing
 **File**: `skills/asd-ste100-writing/SKILL.md`  
-**Trigger**: Any reply, report, ticket, or document written for Tom or for project documents.  
+**Trigger**: Any reply, report, ticket, or document written for the owner or for project documents.  
 **What it does**: Write in ASD-STE100 Simplified Technical English: short active sentences (steps 20 words or fewer, others 25 or fewer), one term per thing, "must" for a rule, answer first. Keep exact technical terms when no simple word is correct.
 
 ---
@@ -477,6 +477,132 @@ New cross-skill invariants (spec-gate/clarify cards, stable task names, the opti
 **File**: `skills/training-phase-selection/SKILL.md`  
 **Trigger**: Choosing the next training phase or program family.  
 **What it does**: Coaching principles for picking the next training phase: choose the priority before the program, answer five fit questions, judge progress on the right timescale, keep the dose sustainable, allow substitutions, and treat preference as a legitimate variable.
+
+---
+
+### adversarial-review
+**File**: `skills/adversarial-review/SKILL.md`  
+**Trigger**: A new feature or product plan before implementation, a non-trivial design change or architecture fork, or a non-trivial PR before a merge recommendation. Skip only for trivial one-liners or an explicit `<owner>`/`<coordinator>` waiver.  
+**What it does**: Cross-model-family adversarial challenge — the adversary attacks in a fresh session on a different model family; the author patches only failing findings (never full-trajectory paste). Verdicts are APPROVE or REVISE only, generated by `scripts/review_policy.py format-verdict`; rounds count per ticket under `docs/shared/review-autonomy-policy.md`. REPEAT must-fixes close only with a mechanical check (caught-twice-to-CI, T1 ticket path); agent/harness/verb changes also need black-box cases actually run. Includes the Tier 1 post-APPROVE re-stamp rule.
+
+---
+
+### bot-auditor-getting-started
+**File**: `skills/bot-auditor-getting-started/SKILL.md`  
+**Trigger**: The first conversation of a newly imported bot-auditor bot with its `<owner>`.  
+**What it does**: One-question-at-a-time setup interview — audited bots, report recipient, ground-truth tracker/repos, claim rules, schedule and time zone — then saves memories, checks connectors, and creates the nightly ops audit and weekly bot health routines. The recurring sweep follows `skills/ops-trace-audit/SKILL.md`. Fill-in template with `<auditor>`/`<coordinator>`/`<tracker>`/`<repo>` placeholders.
+
+---
+
+### cos-getting-started
+**File**: `skills/cos-getting-started/SKILL.md`  
+**Trigger**: The first conversation of a newly imported coordinator (chief-of-staff style) bot with its `<owner>`.  
+**What it does**: Setup interview — owner profile and time zone, watched repos, tracker, helper-bot roster, triage accounts, approval rules (`needs-owner-yes`), decision-batch and merge-window times chosen by the owner — then memories, routines, and team routing notes per `skills/pm-workflow/SKILL.md`. Mail connectors always draft, never send without approval. Fill-in template with `<coordinator>`/`<owner>`/`<pm-agent>` placeholders.
+
+---
+
+### design-critic
+**File**: `skills/design-critic/SKILL.md`  
+**Trigger**: Reviewing UI, a screenshot, a mock, or a generated page; a coding agent asks whether the design is good enough.  
+**What it does**: Screenshot-only critique with fresh context — named modes (screen, compare, flow, accessibility, copy, hand-off), a 1–10 studio-bar score, user-cost severity ranking, and per-screen open fix lists read before each re-pass. Stops at an independent 9/10 or two loops. Critique only: never implements, edits design files, or posts outside the thread without an explicit yes. Generic `<critic-agent>`/`<implementer-agent>`/`<coordinator>` roles.
+
+---
+
+### karpathy-wiki-ingest
+**File**: `skills/karpathy-wiki-ingest/SKILL.md`  
+**Trigger**: Adding a URL, PDF, transcript, bookmark, or pasted text into `<wiki-repo>` (a Karpathy-style LLM wiki).  
+**What it does**: Two phases — immutable raw save under `raw/`, then synthesis pages with frontmatter, ≥2 wikilinks, index and log updates. Lands through the policy-gated PR rule: lint gate (or manual fallback checks), squash-merge, report the landed main SHA. Information-only by default; no living-person PII or secrets in pages. Fill-in template with `<wiki-repo>`/`<wiki-tooling>`/`<wiki-keeper>` placeholders.
+
+---
+
+### karpathy-wiki-lint-and-sync
+**File**: `skills/karpathy-wiki-lint-and-sync/SKILL.md`  
+**Trigger**: After wiki edits, or on a maintenance pass owned by `<wiki-keeper>` or assigned by `<coordinator>`.  
+**What it does**: Runs the repo autofix wrapper, authoritative lint, and gate check (manual checks when scripts cannot run); repairs broken or orphan wikilinks; verifies index integrity with targeted patches only; restores accidental truncations from git; lands the clean tree through the policy-gated PR rule and reports lint counts plus the landed main SHA.
+
+---
+
+### karpathy-wiki-session-start
+**File**: `skills/karpathy-wiki-session-start/SKILL.md`  
+**Trigger**: The start of any Karpathy-style LLM wiki task, before reading or writing pages.  
+**What it does**: Orientation gate — confirm the wiki repo root and remote; read AGENTS.md, SCHEMA.md, index.md, and recent log.md; internalize the hard rules (append-only raw, frontmatter plus wikilinks, index listing, `updated` bumps, log entries, SCHEMA tags, page thresholds); decide ingest-only vs act (default ingest-only); report a one-line ready note.
+
+---
+
+### ops-trace-audit
+**File**: `skills/ops-trace-audit/SKILL.md`  
+**Trigger**: A regular ground-truth sweep on the agreed cadence, or an ad-hoc sweep `<coordinator>` wakes. Not for product QA fixtures or assigning work.  
+**What it does**: Scatter–gather–deepen claim audit — gather claims from live systems, score each against artifacts (pass/miss/unverifiable), one-to-one only for gaps. Durable-record checks (a)–(d): owner decisions have tracker comments, cited verdicts have PR comments at head SHA, approved plans have a tracker document or wiki path, no scratch-only records. Reports misses and counts only to `<coordinator>`; never assigns work, blasts a group, implements, or merges. Distinct from `black-box-agent-qa`.
+
+---
+
+### pm-getting-started
+**File**: `skills/pm-getting-started/SKILL.md`  
+**Trigger**: The first conversation of a newly imported tracker-only project manager bot with its `<owner>`.  
+**What it does**: Setup interview — tracker and team, active projects and repos, teammate bots, status cadence, ready-ticket count, owner-approval label (`needs-owner-yes`), writing rule — then saves memories, creates the status routines, and sends the handoff formats from `skills/pm-workflow/SKILL.md`. The `<pm-agent>` is the sole tracker writer; it never merges, deploys, or sends outside messages.
+
+---
+
+### pm-workflow
+**File**: `skills/pm-workflow/SKILL.md`  
+**Trigger**: A merge, deploy, new ticket, blocker, or scope change on a tracked project; `<pm-agent>` keeping the tracker and roadmaps current.  
+**What it does**: Single-writer tracker contracts — `<pm-agent>` owns every tracker write; merger/deployer sends priority closeout handoffs (ticket ids, SHAs, verdict PR-comment URL); owner decisions and holds land as tracker comments in the same turn; open asks carry `needs-owner-yes`; weekly status updates; nightly audit against ground truth. Durable state lives in the tracker, code host, and wiki only — a scratch path is never a record. Pilot carve-outs need explicit `<owner>` approval.
+
+---
+
+### powerbuilding-wod-ops
+**File**: `skills/powerbuilding-wod-ops/SKILL.md`  
+**Trigger**: Wiring or repairing the program parse, week or overlay state, the sync watcher, log corrections, or card generation for a powerbuilding program.  
+**What it does**: Production ops for a week-based program plus workout engine — `program.md` parse contract (no stubs, no fallback), overlay order (travel first, then week pointer, then history), return-to-training and travel state machine, single-writer log rule, sync watcher git policy, log-correction steps (never probe `undo --help`), and a smoke block. Fill-in template with `<program-dir>`/`<week-count>`/`<wod-engine>`/`<schedule-rules>`/`<excluded-movements>` placeholders.
+
+---
+
+### powerbuilding-wod-session
+**File**: `skills/powerbuilding-wod-session/SKILL.md`  
+**Trigger**: A live workout session — today or tomorrow cards, set logging, undo or correct, close-out — against a powerbuilding program tree.  
+**What it does**: Session UX where tools own counters and models narrate — re-read the log after every log/undo/correct, section-scoped history updates only, recovery never merges into finisher, illness fever hard stop, short set ack plus Remaining card (no mid-set essays), no mid-session git, engine-rejected run/excluded-movement lines are never written, close-out matrix instead of an empty remaining card.
+
+---
+
+### research-wiki-ingest
+**File**: `skills/research-wiki-ingest/SKILL.md`  
+**Trigger**: Any research pass just finished — a landscape scan, an adversarial plan grill, an open-question writeup, or a long issue investigation.  
+**What it does**: Makes research durable the same day: orient via `karpathy-wiki-session-start`, avoid double-writing when `<wiki-keeper>` is already on those pages (hand over sources and stop), otherwise run `karpathy-wiki-ingest` and land through the policy-gated PR rule yourself. Never leave the only copy in a tracker issue or chat; no invented numbers; no living-person PII.
+
+---
+
+### route-choice
+**File**: `skills/route-choice/SKILL.md`  
+**Trigger**: `<coordinator>` hands work to a specialist, or decides where a status update, decision, or blocker goes.  
+**What it does**: Judgment-based routing across `<specialist-roster>` — nothing scores, gates, delays, or blocks handoffs or incoming agent messages; routine status goes to `<pm-agent>`; decisions, blockers, and rule breaks wake `<coordinator>` directly. No archived shadow-routing tools or route traces; never log client PII or living-person family names.
+
+---
+
+### ui-constraints
+**File**: `skills/ui-constraints/SKILL.md`  
+**Trigger**: Designing or reviewing interface work — labels, touch targets, layout defaults, connect or auth screens, or an anti-slop check.  
+**What it does**: Opinionated coherence defaults (labels above inputs, one obvious primary button, ≥44px touch targets, native controls first), one-job auth/connect screens with specific recoverable error copy, and an anti-slop reject list (purple gradients, glow orbs, stock feature grids). Does not implement. Stance from `ibelick/ui-skills` (MIT); recipe original.
+
+---
+
+### visual-reference-board
+**File**: `skills/visual-reference-board/SKILL.md`  
+**Trigger**: A public page looks generic or dated, or before restyling a brochure, marketing page, or product surface.  
+**What it does**: Style-source pass — name the job in one sentence, shop six live sites that do the same job (one steal, one refuse each; no template shops or invented sites), write a one-page visual system drawn only from those six, critique the current surface against the board via `skills/design-critic/SKILL.md`, and lock the system before anyone implements.
+
+---
+
+### workout-coach-product-principles
+**File**: `skills/workout-coach-product-principles/SKILL.md`  
+**Trigger**: Designing or implementing a workout companion product surface, or deciding which requests go to tools versus a model.  
+**What it does**: Product principles for an LLM workout companion grounded in a markdown program plus engine — tools own counters, overlays first-class, quiet mid-set UX, easy corrections, fever hard stop, offline session path, section-scoped history, engine-enforced `<schedule-rules>`/`<excluded-movements>`. Multi-week reprogramming goes to a remote model plus human accept; open product decisions need `<owner>`.
+
+---
+
+### writing-revision
+**File**: `skills/writing-revision/SKILL.md`  
+**Trigger**: Drafting or revising prose in any format — essays, emails, memos, articles, narratives, speeches, social posts, marketing copy, personal writing, documentation, technical writing, reports, proposals.  
+**What it does**: Full revision method — name format/audience/goal/tone/fixed facts, rewrite structure before sentences, preserve facts, voice, and exact technical identifiers, Orwell diagnostic pass, no em dashes or stock idioms. Technical writing extension applies after the base pass: precision, executable examples, and exact UI labels outrank smoothness.
 
 ---
 

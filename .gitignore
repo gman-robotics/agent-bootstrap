@@ -27,6 +27,7 @@
 .env.*
 secrets/
 *.secret
+.skill-sanitize-denylist.txt
 
 # Logs
 *.log

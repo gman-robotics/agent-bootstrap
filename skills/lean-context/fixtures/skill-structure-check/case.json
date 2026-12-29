@@ -1,6 +1,6 @@
 {
   "name": "skill-structure-check",
-  "description": "Structure and key-phrase check for skills/lean-context/SKILL.md (GMA-351).",
+  "description": "Structure and key-phrase check for skills/lean-context/SKILL.md.",
   "input": {
     "command": [
       "python3",
@@ -13,7 +13,11 @@
       "markitdown",
       "trafilatura",
       "targeted reads",
-      "summarize"
+      "summarize",
+      "No polling",
+      "Never filter away the evidence",
+      "Reuse what you already fetched this run",
+      "Measure (pilots)"
     ],
     "cwd": "."
   },

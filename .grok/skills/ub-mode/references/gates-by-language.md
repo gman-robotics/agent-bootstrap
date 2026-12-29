@@ -2,7 +2,7 @@
 
 Run these from the **project root** after tests pass. Do not install crapper, dryer, or mutator on the host, and do not skip a missing binary. The tools run inside the throwaway `--rm` container (`bash scripts/ub_gates_container.sh`, `docker run --rm`, `UB_GATES_ADVISORY=0`). In blocking mode a missing tool is `skipped_tools_missing` and the job exits 1.
 
-**Hub mode:** Dryer, crapper, and mutator are **blocking** by default. `scripts/run_ub_gates_ci.sh` defaults to `UB_GATES_ADVISORY=0`. Advisory mode is only `scripts/run_ub_gates_report.sh` or an explicit `UB_GATES_ADVISORY=1`. Scope is changed functions (crapper) and changed lines (dryer, mutator). Test paths, `.pyi`, and `.d.ts` are out of scope. Debt in untouched old functions does not block. There is no waiver: fix blocking findings on changed code, or escalate them to the CoS. A red `ub-gates` check does **not** count as a review round.
+**Hub mode:** Dryer, crapper, and mutator are **blocking** by default. `scripts/run_ub_gates_ci.sh` defaults to `UB_GATES_ADVISORY=0`. Advisory mode is only `scripts/run_ub_gates_report.sh` or an explicit `UB_GATES_ADVISORY=1`. Scope is changed functions (crapper) and changed lines (dryer, mutator). Test paths, `.pyi`, and `.d.ts` are out of scope. Debt in untouched old functions does not block. There is no waiver: fix blocking findings on changed code, or escalate them to the `<coordinator>`. A red `ub-gates` check does **not** count as a review round.
 
 All six languages below are supported by the unclebob tools when the project has the usual test and coverage tooling for that stack.
 
@@ -14,7 +14,7 @@ All six languages below are supported by the unclebob tools when the project has
 | Duplication | `dryer` | no `:candidates` with `:score` **≥ 0.8** that overlap **changed lines**. Every other candidate ≥ 0.8 is `dryer_debt` and does not block | `.metrics/dry.edn` |
 | Mutation | `mutator` | changed lines only; exit `0`; exit `2` baseline tests failed; exit `3` **survivors**. A 20-minute budget timeout is reported and does not block | `.metrics/mutate/*.edn` |
 
-### GMA-411 — dryer hygiene
+### Dryer hygiene
 
 - **Delete** `.metrics/dry.edn` before every dryer run (`rm -f .metrics/dry.edn`).
 - Upstream **`--changed`** uses **`git status`** (uncommitted files), not the PR diff. For committed branches and CI, pass an explicit path list from `git diff merge-base...HEAD` (see `docs/shared/ub-mode-practice.md`).
@@ -97,7 +97,7 @@ bash scripts/ub_gates_container.sh
 | Advisory mode | Only `scripts/run_ub_gates_report.sh` or explicit `UB_GATES_ADVISORY=1`. Findings and **`skipped_tools_missing`** then exit 0 with a warning — **`gates_ran=0`** is not a pass. A direct `scripts/run_ub_gates_ci.sh` call defaults to blocking (`UB_GATES_ADVISORY=0`) |
 | Blocking mutator skip | `UB_GATES_SKIP_MUTATOR=1` or `CURSOR_AGENT` without `GITHUB_ACTIONS` is outcome **`skipped_mutator`** and exits 1. It is not `ran_clean` |
 | Untouched old functions | Findings and debt outside changed functions (crapper) or changed lines (dryer, mutator) do not block |
-| No waiver | Blocking findings on changed code are fixed, or escalated to the CoS |
+| No waiver | Blocking findings on changed code are fixed, or escalated to the `<coordinator>` |
 | Local run | Throwaway `--rm` container, no host installs. Usage: `Usage: bash scripts/ub_gates_container.sh [--help] [--worktree PATH] [--main-git PATH] [--metrics-dir PATH]` |
 | Declaration files | `.pyi` and `.d.ts` are outside gate scope (no function bodies). Test paths are outside gate scope |
 | Mutator budget | 20-minute per-PR cap. A timeout is reported and leads the step summary. A timeout does not block |

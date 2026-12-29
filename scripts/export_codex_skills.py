@@ -646,8 +646,9 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
     ),
     "lean-context": SkillConfig(
         description=(
-            "Keep agent context small: extract only needed text with rg, jq, markitdown, "
-            "and trafilatura; prefer targeted reads over full dumps."
+            "Keep agent context small with rg, jq, markitdown, and trafilatura slices plus the box "
+            "operational rules - file-backed large results, narrow server-side filters first, "
+            "capped noisy output, no polling, reused fetches, and evidence fields never filtered away."
         ),
         short_description="Lean context extraction",
         trigger_summary=(
@@ -658,6 +659,7 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
             "Read `references/source.md` before extracting.",
             "Run `bash scripts/box-tools.sh --check` to see which CLI helpers are present.",
             "Use rg/jq/markitdown/trafilatura for slices; write long extracts to files, not chat.",
+            "Ask narrowly with the API's own filters first; write big results to a file and filter with jq; cap noisy output; no polling; reuse this run's fetches; keep evidence fields (SHA, state, timestamp, URL).",
         ),
     ),
     "maintain-verification-skill": SkillConfig(
@@ -891,44 +893,44 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
     ),
     "project-carry-through": SkillConfig(
         description=(
-            "Use when a project or plan was agreed with Tom and you must decide whether to ask "
-            "him a question or keep working; carry agreed projects to completion."
+            "Use when a project or plan was agreed with the owner and you must decide whether to ask "
+            "a question or keep working; carry agreed projects to completion."
         ),
         short_description="Carry agreed projects to completion",
         trigger_summary=(
-            "Triggers when an agreed project reaches a point where you might ask Tom a question."
+            "Triggers when an agreed project reaches a point where you might ask the owner a question."
         ),
         quick_start=(
             "Read `references/source.md` before acting.",
-            "Ask Tom only for a new decision or a manual action. Choose safe, reversible options and log them.",
+            "Ask the owner only for a new decision or a manual action. Choose safe, reversible options and log them.",
             "Write blockers in the blocker list, keep working on everything else, and keep every safety gate.",
         ),
     ),
     "blocker-walkthrough": SkillConfig(
         description=(
-            "Use when Tom asks to walk through open decisions or manual actions ('walk me through "
-            "the blockers', 'actions-decisions'), or at a Morgan decision batch; screen by autonomy "
+            "Use when the owner asks to walk through open decisions or manual actions ('walk me through "
+            "the blockers', 'actions-decisions'), or at a coordinator decision batch; screen by autonomy "
             "tier, ask one decision card at a time, and end with a live-checked manual-action list."
         ),
         short_description="One-at-a-time blocker walkthrough",
         trigger_summary=(
-            "Triggers on walk me through the blockers, actions-decisions, or a Morgan decision batch."
+            "Triggers on walk me through the blockers, actions-decisions, or a coordinator decision batch."
         ),
         quick_start=(
             "Read `references/source.md` before acting.",
-            "Phase 0: collect the decisions that wait on Tom and keep only the autonomy Tier 3 items.",
-            "Phase 1: show one decision card at a time, with the answer options at the END of the message. Log each answer through Piper, then show the next card in the same turn.",
-            "Phase 2: list the manual actions that only Tom can do, after a live check.",
+            "Phase 0: collect the decisions that wait on the owner and keep only the autonomy Tier 3 items.",
+            "Phase 1: show one decision card at a time, with the answer options at the END of the message. Log each answer to the tracker through the project manager agent, then show the next card in the same turn.",
+            "Phase 2: list the manual actions that only the owner can do, after a live check.",
         ),
     ),
     "asd-ste100-writing": SkillConfig(
         description=(
-            "Use for all replies, reports, tickets, and documents written for Tom or for project documents; "
+            "Use for all replies, reports, tickets, and documents written for the owner or for project documents; "
             "write in ASD-STE100 Simplified Technical English."
         ),
         short_description="ASD-STE100 writing rule",
         trigger_summary=(
-            "Triggers on any reply, report, ticket, or document written for Tom or for project documents."
+            "Triggers on any reply, report, ticket, or document written for the owner or for project documents."
         ),
         quick_start=(
             "Read `references/source.md` before acting.",
@@ -1014,7 +1016,7 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
         quick_start=(
             "Read `references/source.md` and `references/gates-by-language.md` before acting.",
             "Implementer: run dryer, crapper, and mutator on new code before the PR (bash scripts/ub_gates_container.sh). Reviewer: read CI ub-gates outcome only.",
-            "Put real results on the PR Gates line. Blocking findings on changed code are fixed or escalated to the CoS.",
+            "Put real results on the PR Gates line. Blocking findings on changed code are fixed or escalated to the coordinator.",
         ),
     ),
     "training-phase-selection": SkillConfig(
@@ -1032,6 +1034,327 @@ SKILL_CONFIGS: dict[str, SkillConfig] = {
             "Read `references/source.md` before acting.",
             "Choose the priority before the program. Program families differ in emphasis, not in kind.",
             "Answer the five fit questions, keep the dose sustainable, allow substitutions, and treat preference as a legitimate variable.",
+        ),
+    ),
+    "adversarial-review": SkillConfig(
+        description=(
+            "Cross-model-family adversarial challenge for plans and non-trivial implementations "
+            "before the next phase starts, with APPROVE or REVISE verdicts under the review "
+            "autonomy policy and mechanical checks for repeated must-fix classes."
+        ),
+        short_description="Cross-model adversarial challenge gate",
+        trigger_summary=(
+            "Triggers before implementing a new plan, at a non-trivial design fork, or before a "
+            "merge recommendation on a non-trivial PR; skip only for trivial one-liners or an "
+            "explicit owner or coordinator waiver."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting; `docs/shared/review-autonomy-policy.md` is canonical for caps, tiers, and close-out phrases.",
+            "Author and adversary must be different model families in fresh sessions; patch only failing findings, never paste the full adversary trajectory.",
+            "Verdicts are APPROVE or REVISE only, generated with scripts/review_policy.py format-verdict; rounds are counted per ticket, never on an unchanged head SHA.",
+            "A REPEAT must-fix closes only with a mechanical check (caught-twice-to-CI); agent/harness/verb changes also need black-box cases actually run.",
+        ),
+    ),
+    "bot-auditor-getting-started": SkillConfig(
+        description=(
+            "First-conversation setup for a newly imported bot auditor. Collect the audited bots, "
+            "report recipient, ground-truth systems, claim rules, and schedule, then save memories "
+            "and create the audit routines."
+        ),
+        short_description="Set up a bot auditor",
+        trigger_summary=(
+            "Triggers on the first conversation of a newly imported bot-auditor bot with its owner."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Interview one question at a time - audited bots, report recipient, ground truth, claim rules, schedule and time zone.",
+            "Save the answers as memories, check the connectors, create the nightly audit and weekly health routines, and offer one test run.",
+            "The recurring sweep itself follows skills/ops-trace-audit/SKILL.md.",
+        ),
+    ),
+    "cos-getting-started": SkillConfig(
+        description=(
+            "First-conversation setup for a newly imported coordinator bot. Collect owner profile, "
+            "watched repos, tracker, helper-bot roster, triage accounts, approval rules, and routine "
+            "times, then turn the answers into memories, routines, and team routing."
+        ),
+        short_description="Set up a coordinator bot",
+        trigger_summary=(
+            "Triggers on the first conversation of a newly imported coordinator bot with its owner."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Interview one question at a time; the owner picks decision-batch and merge-window times in their own time zone.",
+            "Owner-tier asks carry the needs-owner-yes label; mail connectors always draft and never send without approval.",
+            "Save memories, create the routines, and send each helper bot its role and handoff rules from skills/pm-workflow/SKILL.md.",
+        ),
+    ),
+    "design-critic": SkillConfig(
+        description=(
+            "Critique UI from screenshots with a studio-bar score, user-cost ranking, per-screen "
+            "fix lists, and named modes. Never implement, never edit design files, and never post "
+            "outside the thread without an explicit yes."
+        ),
+        short_description="Screenshot-only design critique",
+        trigger_summary=(
+            "Triggers when reviewing UI, a screenshot, a mock, or a generated page, or when asked "
+            "whether a design is good enough."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Screenshot-only with fresh context; name the mode, score 1-10 against a top-studio bar, and rank findings by user cost.",
+            "Read the screen's open fix list before a re-pass; update it after each pass; stop at an independent 9/10 or two loops.",
+            "Critique only - a separate implementer applies fixes; no PII or secrets in prompts or shared screenshots.",
+        ),
+    ),
+    "karpathy-wiki-ingest": SkillConfig(
+        description=(
+            "Add a source into a Karpathy-style LLM wiki as information only. Two phases - immutable "
+            "raw save, then synthesis with index and log updates - then land on main through the "
+            "policy-gated PR rule."
+        ),
+        short_description="Ingest a source into the LLM wiki",
+        trigger_summary=(
+            "Triggers when adding a URL, PDF, transcript, bookmark, or pasted text into the wiki repo."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting; run skills/karpathy-wiki-session-start/SKILL.md first.",
+            "Save the source under raw/ without modifying existing raw files; synthesize pages with frontmatter, wikilinks, index, and log updates.",
+            "Land through a PR gated on the repo's lint (or the manual fallback checks); squash-merge and report the landed main SHA.",
+            "Never put living-person PII, private client facts, or secrets into wiki pages.",
+        ),
+    ),
+    "karpathy-wiki-lint-and-sync": SkillConfig(
+        description=(
+            "Maintenance pass for a Karpathy-style LLM wiki after edits or on a hygiene run. Run the "
+            "repo lint and autofix tooling, repair broken or orphan wikilinks, verify index integrity, "
+            "and land the clean tree through the policy-gated PR rule."
+        ),
+        short_description="Lint and sync the LLM wiki",
+        trigger_summary=(
+            "Triggers after wiki edits or on a maintenance pass owned by the wiki keeper."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting; run skills/karpathy-wiki-session-start/SKILL.md first.",
+            "Prefer the repo tooling - autofix wrapper, authoritative lint, gate check; use the manual checks when scripts cannot run.",
+            "Patch index.md and log.md with targeted edits only; restore accidental truncations from git before continuing.",
+            "Land through the policy-gated PR rule and report lint counts, files changed, and the landed main SHA.",
+        ),
+    ),
+    "karpathy-wiki-session-start": SkillConfig(
+        description=(
+            "Orientation gate at the start of any Karpathy-style LLM wiki task. Confirm the wiki repo, "
+            "read the agent contract, schema, index, and log, internalize the hard rules, and decide "
+            "ingest-only versus act before touching pages."
+        ),
+        short_description="Orient before any wiki work",
+        trigger_summary=(
+            "Triggers at the start of any Karpathy-style LLM wiki task, before reading or writing pages."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Confirm the wiki repo root and remote; read AGENTS.md, SCHEMA.md, index.md, and recent log.md in order.",
+            "Internalize the hard rules - append-only raw/, frontmatter plus two wikilinks per page, index listing, updated bumps, log entries, SCHEMA tags.",
+            "Default to ingest-only unless explicitly asked to act; report a one-line ready note.",
+        ),
+    ),
+    "ops-trace-audit": SkillConfig(
+        description=(
+            "Ground-truth sweep of claimed agent actions by an ops auditor. Scatter to gather claims "
+            "from live systems, gather to score each claim against artifacts, deepen only on misses. "
+            "Report misses and counts to the coordinator; never assign work, implement, or merge."
+        ),
+        short_description="Ground-truth claim audit sweep",
+        trigger_summary=(
+            "Triggers on the agreed audit cadence or an ad-hoc sweep the coordinator wakes; not for "
+            "product QA fixtures or assigning work."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Name the rounds - scatter (gather claims yourself), gather (score against live artifacts, one-to-one for gaps), deepen (misses only).",
+            "Run the durable-record checks (a)-(d) - owner decisions, verdicts at head SHA, approved plans, no scratch-only records.",
+            "Report findings only to the coordinator with counts; never assign work, blast a group, merge, or treat a pass as permission to ship.",
+        ),
+    ),
+    "pm-getting-started": SkillConfig(
+        description=(
+            "First-conversation setup for a newly imported tracker-only project manager bot. Collect "
+            "the tracker, active projects and repos, teammate bots, status cadence, ready-ticket count, "
+            "and the owner-approval label, then save memories and create the status routines."
+        ),
+        short_description="Set up a project manager bot",
+        trigger_summary=(
+            "Triggers on the first conversation of a newly imported tracker-only project manager bot "
+            "with its owner."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Interview one question at a time - tracker and team, projects and repos, teammate bots, cadence, ready-ticket count, owner-approval label.",
+            "Save memories, create the weekly status and optional daily refresh routines, and send the handoff formats from skills/pm-workflow/SKILL.md.",
+            "The project manager bot is the sole tracker writer; it never merges, deploys, or sends outside messages.",
+        ),
+    ),
+    "pm-workflow": SkillConfig(
+        description=(
+            "Tracker-write ownership and handoff contracts for a tracked project - the project manager "
+            "agent is the sole tracker writer, closeout and decision handoffs arrive the same turn, "
+            "roadmaps stay current, and a nightly audit checks the tracker against ground truth."
+        ),
+        short_description="Single-writer tracker workflow",
+        trigger_summary=(
+            "Triggers on a merge, deploy, new ticket, blocker, or scope change on a tracked project, "
+            "or when the project manager agent keeps the tracker and roadmaps current."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Only the project manager agent writes to the tracker; everyone else sends a handoff, priority for closeouts and owner decisions.",
+            "Copy SHAs and times from the host after the fact; every record names a durable link (tracker, PR comment, or wiki path), never a scratch path.",
+            "Owner asks carry needs-owner-yes; the nightly audit checks closeouts, decision comments, and verdicts at head SHA.",
+        ),
+    ),
+    "powerbuilding-wod-ops": SkillConfig(
+        description=(
+            "Wiring and production ops for a powerbuilding week-based program and its workout engine "
+            "- program parse contract, week and overlay state machine, sync watcher, log corrections, "
+            "and card generation rules."
+        ),
+        short_description="Powerbuilding program ops wiring",
+        trigger_summary=(
+            "Triggers when wiring or repairing the program parse, week or overlay state, the sync "
+            "watcher, log corrections, or card generation for a powerbuilding program."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting; fill in the program-dir, week-count, engine, and schedule placeholders.",
+            "Cards come from program.md only - no stubs, no fallback; overlays apply in order (travel first, then week pointer, then history).",
+            "Single writer for logs and history; mid-session writes leave the tree dirty for the sync watcher.",
+            "Never probe undo --help; verify log plus section-scoped history after corrections; run the smoke block from the program dir.",
+        ),
+    ),
+    "powerbuilding-wod-session": SkillConfig(
+        description=(
+            "Live workout session surface for a powerbuilding week-based program - today and tomorrow "
+            "cards, set logging, undo and correct, close-out matrix, illness hard stop, and "
+            "section-scoped history updates."
+        ),
+        short_description="Live powerbuilding session logging",
+        trigger_summary=(
+            "Triggers during a live workout session - cards, set logging, undo or correct, close-out - "
+            "against a powerbuilding program tree."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting; read .current-week from disk every session.",
+            "Tools own counters; re-read today's log after every log/undo/correct before reporting X/Y.",
+            "History updates are section-scoped only; recovery never merges into finisher; illness fever is a hard stop.",
+            "Short set ack plus Remaining card, no coaching essays mid-set; no mid-session git; never probe undo --help.",
+        ),
+    ),
+    "research-wiki-ingest": SkillConfig(
+        description=(
+            "Land research findings in the wiki the same day the research pass finishes - orient, "
+            "avoid double-writing with the wiki keeper, raw-save then synthesize, and land through "
+            "the policy-gated PR rule instead of leaving the only copy in an issue or chat."
+        ),
+        short_description="Same-day research findings landing",
+        trigger_summary=(
+            "Triggers when any research pass just finished - a landscape scan, plan grill, "
+            "open-question writeup, or long issue investigation."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting; run skills/karpathy-wiki-session-start/SKILL.md first.",
+            "If the wiki keeper is already writing those pages, hand over the sources and stop - one writer.",
+            "Otherwise run skills/karpathy-wiki-ingest/SKILL.md and land through the policy-gated PR rule yourself; report the landed main SHA.",
+            "Never leave the only copy in a tracker issue or chat; no invented numbers and no living-person PII.",
+        ),
+    ),
+    "route-choice": SkillConfig(
+        description=(
+            "Judgment-based routing for a coordinator handing work to specialists - no scoring or "
+            "gating layer on handoffs or incoming messages, routine status goes to the project "
+            "manager agent, and decisions or blockers wake the coordinator directly."
+        ),
+        short_description="Judgment-based work routing",
+        trigger_summary=(
+            "Triggers when the coordinator hands work to a specialist or decides where a status "
+            "update, decision, or blocker goes."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Route by judgment across the specialist roster; nothing scores, gates, delays, or blocks handoffs or incoming agent messages.",
+            "Routine status goes to the project manager agent; decisions, blockers, and rule breaks wake the coordinator directly.",
+            "No archived shadow-routing tools or route traces; never log client PII or living-person family names.",
+        ),
+    ),
+    "ui-constraints": SkillConfig(
+        description=(
+            "Opinionated design constraints for designing or reviewing UI so small pieces stay "
+            "coherent - defaults for labels, targets, and spacing, connect and auth screen rules, "
+            "and an anti-slop reject list. Does not implement."
+        ),
+        short_description="Coherent UI design constraints",
+        trigger_summary=(
+            "Triggers when designing or reviewing interface work - labels, touch targets, layout "
+            "defaults, connect or auth screens, or an anti-slop check."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Apply the defaults - labels above inputs, one obvious primary button, 44px touch targets, native controls first.",
+            "Auth and connect screens do one job; reject the anti-slop list (purple gradients, glow orbs, stock feature grids).",
+            "This skill does not implement production code.",
+        ),
+    ),
+    "visual-reference-board": SkillConfig(
+        description=(
+            "Style-source pass before restyling a public page - name the job, shop six live sites "
+            "that do the same job, extract a one-page visual system, critique the current surface "
+            "against that board, and lock the system before anyone implements."
+        ),
+        short_description="Style-source board before restyling",
+        trigger_summary=(
+            "Triggers when a public page looks generic or dated, or before restyling a brochure, "
+            "marketing page, or product surface."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Name the job in one sentence; harvest six live sites that do the same job (record one steal and one refuse each).",
+            "Write the one-page visual system from those six only; critique with skills/design-critic/SKILL.md against the board.",
+            "Lock the system before any layout rewrite; do not implement from this pass.",
+        ),
+    ),
+    "workout-coach-product-principles": SkillConfig(
+        description=(
+            "Product principles for an LLM workout companion grounded in a markdown program and "
+            "workout engine - tools own counters, overlays are first-class, quiet mid-set UX, safe "
+            "illness protocol, offline session path, and human-accepted reprogramming."
+        ),
+        short_description="Workout companion product principles",
+        trigger_summary=(
+            "Triggers when designing or implementing a workout companion product surface, or "
+            "deciding which requests go to tools versus a model."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Tools own counters and models narrate; cards, logging, and history go through the workout engine.",
+            "Non-negotiables - overlays first-class, quiet mid-set UX, easy corrections, fever hard stop, offline path, section-scoped history.",
+            "Multi-week reprogramming goes to a remote model plus human accept; program-changing decisions need the owner.",
+        ),
+    ),
+    "writing-revision": SkillConfig(
+        description=(
+            "Draft or revise any kind of writing so it is clearer, better structured, and more "
+            "effective for its audience while preserving meaning and facts - essays, emails, memos, "
+            "articles, narratives, speeches, social posts, marketing copy, documentation, technical "
+            "writing, reports, and proposals."
+        ),
+        short_description="Revise any prose, keep the meaning",
+        trigger_summary=(
+            "Triggers when drafting or revising prose in any format, including technical writing, "
+            "docs, reports, and proposals."
+        ),
+        quick_start=(
+            "Read `references/source.md` before acting.",
+            "Name format, audience, goal, tone, and fixed facts first; rewrite structure before polishing sentences.",
+            "Preserve facts, names, quotes, commitments, and exact technical identifiers; run the Orwell pass with judgment.",
+            "For technical writing apply the extension after the base pass - precision and executable examples outrank smoothness.",
         ),
     ),
 }

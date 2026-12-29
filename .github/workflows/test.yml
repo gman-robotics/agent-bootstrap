@@ -35,6 +35,11 @@ jobs:
       - name: ub-gates defaults (GMA-770)
         run: python3 scripts/check_ub_gates_defaults.py
 
+      - name: Skill sanitization check
+        env:
+          SKILL_SANITIZE_DENYLIST: ${{ secrets.SKILL_SANITIZE_DENYLIST }}
+        run: python3 scripts/check_skill_sanitization.py
+
       - name: Verify INDEX live gate (check_skill_live)
         run: python3 scripts/index_skills.py
 
