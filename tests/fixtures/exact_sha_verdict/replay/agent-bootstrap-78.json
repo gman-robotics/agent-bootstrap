@@ -1,0 +1,169 @@
+{
+  "repo": "agent-bootstrap",
+  "pr": 78,
+  "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8109558773,
+      "created_at": "2026-12-27T02:13:38Z",
+      "body": "Verdict: APPROVE @300baa33170721758e28a6d72a93c0ba603315f2 (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 933d4cc3-b4e3-4453-ad46-811f305a4fb2, 87f3f21f-4978-416a-9f70-573f258eae81\nReview-Session: dc2f9f04-e30e-4855-8011-5436a0571c1b"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140696531459,
+      "details_url": "https://cursor.com/agents/bc-24e316c7-90d1-4fe4-8f89-07b089ff7f64"
+    },
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140696531459,
+      "details_url": "https://cursor.com/agents/bc-07326af7-4ce4-4449-8e36-4f4b31e9ad94"
+    },
+    {
+      "name": "ub-gates",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140698276354,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042855482/job/160915424736"
+    },
+    {
+      "name": "box-tools-shellcheck",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140698276354,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042855482/job/160915424670"
+    },
+    {
+      "name": "verify-hub",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140698276354,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042855482/job/160915424609"
+    },
+    {
+      "name": "pr-body-format-advisory",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140698276354,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042855482/job/160915424570"
+    },
+    {
+      "name": "unittest-and-live-gate",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140698276354,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042855482/job/160915424558"
+    },
+    {
+      "name": "box-tools-container",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140698276354,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042855482/job/160915424339"
+    },
+    {
+      "name": "pr-body-format-advisory",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "skipped",
+      "app_slug": "github-actions",
+      "check_suite_id": 140696534789,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042237274/job/160913418886"
+    },
+    {
+      "name": "verify-hub",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140696534789,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042237274/job/160913417893"
+    },
+    {
+      "name": "ub-gates",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140696534789,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042237274/job/160913417817"
+    },
+    {
+      "name": "unittest-and-live-gate",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140696534789,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042237274/job/160913417800"
+    },
+    {
+      "name": "box-tools-container",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140696534789,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042237274/job/160913417763"
+    },
+    {
+      "name": "box-tools-shellcheck",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140696534789,
+      "details_url": "https://github.com/gman-robotics/agent-bootstrap/actions/runs/52042237274/job/160913417495"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52042855482,
+      "check_suite_id": 140698276354,
+      "path": ".github/workflows/test.yml",
+      "event": "pull_request",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "created_at": "2026-12-27T02:13:18Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52042237274,
+      "check_suite_id": 140696534789,
+      "path": ".github/workflows/test.yml",
+      "event": "push",
+      "head_sha": "300baa33170721758e28a6d72a93c0ba603315f2",
+      "created_at": "2026-12-27T02:07:37Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "docs/shared/repo-standards-practice.md",
+    "scripts/check_ruff_allowlist.py",
+    "tests/test_check_ruff_allowlist.py"
+  ],
+  "path_filters": []
+}

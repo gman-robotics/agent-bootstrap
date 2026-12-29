@@ -1,0 +1,78 @@
+{
+  "repo": "packet",
+  "pr": 96,
+  "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+  "base_ref": "main",
+  "comments": [
+    {
+      "id": 8110020919,
+      "created_at": "2026-12-27T02:40:15Z",
+      "body": "Verdict: APPROVE @d074b0f00ab7dad69db4f232c33001bbdf06db7a (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max, qwen/qwen4-max\nImplementer-Session: 6e1f4eea-10e2-4770-a8c3-09009596a1d3, b361a1f3-77c1-4f60-9529-a05927f38f9d\nReview-Session: a57547b8-9efb-4b41-86af-46634f6c7d61"
+    }
+  ],
+  "check_runs": [
+    {
+      "name": "Cursor Security Agent: Security Reviewer",
+      "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140706142359,
+      "details_url": "https://cursor.com/agents/bc-cf8a00fd-e1ec-488a-bace-b4f457f775be"
+    },
+    {
+      "name": "Cursor Approval Agent: Pull Request Router and Approver",
+      "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "cursor",
+      "check_suite_id": 140706142359,
+      "details_url": "https://cursor.com/agents/bc-17cd98a2-891e-475b-a49f-67b54622db3f"
+    },
+    {
+      "name": "verify",
+      "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140706289067,
+      "details_url": "https://github.com/gman-robotics/packet/actions/runs/52045684711/job/160924604441"
+    },
+    {
+      "name": "pr-body",
+      "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+      "status": "completed",
+      "conclusion": "success",
+      "app_slug": "github-actions",
+      "check_suite_id": 140706288969,
+      "details_url": "https://github.com/gman-robotics/packet/actions/runs/52045684679/job/160924604432"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52045684679,
+      "check_suite_id": 140706288969,
+      "path": ".github/workflows/pr-body.yml",
+      "event": "pull_request",
+      "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+      "created_at": "2026-12-27T02:39:59Z",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 52045684711,
+      "check_suite_id": 140706289067,
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_sha": "d074b0f00ab7dad69db4f232c33001bbdf06db7a",
+      "created_at": "2026-12-27T02:39:59Z",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "changed_files": [
+    "scripts/check_ruff_allowlist.py",
+    "tests/test_check_ruff_allowlist.py"
+  ],
+  "path_filters": []
+}
