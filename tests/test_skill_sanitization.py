@@ -175,7 +175,7 @@ class StructuralRuleScanTests(unittest.TestCase):
 
     def test_issue_id_is_flagged_including_lowercase(self) -> None:
         self.assertEqual(self.scan("ticket ACME-123 is open"), ["issue-id"])
-        self.assertEqual(self.scan("branch bo/acme-123-fix"), ["issue-id"])
+        self.assertEqual(self.scan("branch zz/acme-123-fix"), ["issue-id"])
 
     def test_issue_id_boundaries_reject_glued_tokens(self) -> None:
         self.assertEqual(self.scan("x_ACME-123"), [])

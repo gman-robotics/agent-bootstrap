@@ -67,7 +67,7 @@ The run-support day named by `<schedule-rules>` carries the 8-minute block from 
 3. Recovery (sauna) → `- Recovery:` under Recovery — never Finisher. Sauna lands only on the days `<schedule-rules>` allows (the program sets this; `<wod-engine>` does not check it on log lines, so do not log sauna on other days).
 4. Mid-set UX: short set ack + Remaining card; **no coaching essays** between identical working sets.
 5. No mid-session git commit/push; leave the tree dirty for `<sync-watcher>` / batch sync.
-6. Aliases → program Title Case names (see the alias and parse references in `skills/powerbuilding-wod-ops/SKILL.md`). Timed carries: load + duration + RPE.
+6. Aliases → program Title Case names (see the program.md parse contract in `skills/powerbuilding-wod-ops/SKILL.md`). Timed carries: load + duration + RPE.
 7. Illness: fever hard stop; below-neck → rest or minimal maintenance; load the training-while-sick policy when relevant.
 8. Overlays: if travel is active and the date is in the window → bodyweight maintenance cards, not barbell tables; RTT caps only when the RTT overlay has `status: active`.
 9. No run on the no-run days named by `<schedule-rules>`. If the user asks to log a run or Run-walk on such a day, `<wod-engine>` rejects it: say so, and do not write the line.

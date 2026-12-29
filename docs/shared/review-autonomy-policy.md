@@ -165,7 +165,8 @@ only.
 ## Post-APPROVE re-stamp
 
 This section is the canonical rule. `skills/adversarial-review/SKILL.md` and
-`skills/plan-code-review-workflow/SKILL.md` link here and do not restate or
+`skills/plan-code-review-workflow/SKILL.md` link here and may restate it
+verbatim; this section wins if a restated copy drifts, and neither skill may
 override it. `<implementer-agent>`, `<reviewer-agent>`, `<coordinator>`, and
 `<auditor>` are the generic roles from the hub placeholder vocabulary.
 

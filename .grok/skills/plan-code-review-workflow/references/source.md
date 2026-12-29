@@ -116,7 +116,16 @@ This is the default process for any non-trivial task. It enforces the "Plan firs
 
 #### Post-APPROVE re-stamp
 
-Canonical rule: `docs/shared/review-autonomy-policy.md#post-approve-re-stamp` (Tier 1 round, does not count as `cap+1`; exact head SHA, reviewed diff range, independence labels, and locked close-out phrase in the verdict comment; merge approval authority unchanged; `REVISE` or a second re-stamp stops and escalates to `<coordinator>`). It applies only after a Round 2 (base cap = 2) `APPROVE` when the only later change fixes a failing CI check with a small diff and no logic change. This reconciles with the Phase 2.75/3 handback rule: a red or missing `ub-gates` check before APPROVE is a gate miss, handed back without a review round; the re-stamp covers only a small, no-logic CI fix after that APPROVE. **Pending code support:** `scripts/review_policy.py` (`check-round`) and `scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp action; until that code support lands, existing `check-round` output still governs mechanically.
+Canonical rule: `docs/shared/review-autonomy-policy.md#post-approve-re-stamp`. The four clauses, restated here:
+
+1. A post-APPROVE re-stamp is its own autonomy **Tier 1** round for `<implementer-agent>` or `<reviewer-agent>` and does **not** count as `cap+1`.
+2. It applies only when Round 2 (base cap = 2) was `APPROVE` and the only later change fixes a failing CI check with a small diff and no logic change.
+3. The re-review must check that diff at the exact head SHA and record it in the verdict comment: exact head SHA, reviewed diff range, independence labels, and the locked close-out phrase. Merge approval authority does not change. If the re-review returns `REVISE`, or a second re-stamp is needed, stop and escalate to `<coordinator>`.
+4. `<auditor>` monitors re-stamp diff size, files touched, and 7-day reverts.
+
+This reconciles with the Phase 2.75/3 handback rule: a red or missing `ub-gates` check before APPROVE is a gate miss, handed back without a review round; the re-stamp covers only a small, no-logic CI fix after that APPROVE. `skills/adversarial-coordination-workflow/SKILL.md` and `skills/multi-harness-coordination/SKILL.md` defer to the policy doc for review caps and the post-APPROVE re-stamp rule.
+
+**Pending code support:** `scripts/review_policy.py` (`check-round`) and `scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp action. Until that code support lands, existing `check-round` output still governs mechanically.
 
 ### Phase 5: FINALIZE & KNOWLEDGE CAPTURE
 1. **QA Approves** — "This looks great. Approved!"
