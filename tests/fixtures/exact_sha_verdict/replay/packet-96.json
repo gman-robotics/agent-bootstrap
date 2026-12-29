@@ -7,7 +7,8 @@
     {
       "id": 8110020919,
       "created_at": "2026-12-27T02:40:15Z",
-      "body": "Verdict: APPROVE @d074b0f00ab7dad69db4f232c33001bbdf06db7a (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max, qwen/qwen4-max\nImplementer-Session: 6e1f4eea-10e2-4770-a8c3-09009596a1d3, b361a1f3-77c1-4f60-9529-a05927f38f9d\nReview-Session: a57547b8-9efb-4b41-86af-46634f6c7d61"
+      "body": "Verdict: APPROVE @d074b0f00ab7dad69db4f232c33001bbdf06db7a (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max, qwen/qwen4-max\nImplementer-Session: 6e1f4eea-10e2-4770-a8c3-09009596a1d3, b361a1f3-77c1-4f60-9529-a05927f38f9d\nReview-Session: a57547b8-9efb-4b41-86af-46634f6c7d61",
+      "author": {"login": "ThomasGinter"}
     }
   ],
   "check_runs": [

@@ -7,17 +7,20 @@
     {
       "id": 8108784098,
       "created_at": "2026-12-27T01:34:44Z",
-      "body": "Verdict: REVISE @3bb40aef38ec55f657b202ab7377f9b3c281d73e (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 016325b4-835b-496e-8234-b9e67715ff1d\nReview-Session: d2499a81-9e20-47d7-8b25-19004399901c"
+      "body": "Verdict: REVISE @3bb40aef38ec55f657b202ab7377f9b3c281d73e (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 016325b4-835b-496e-8234-b9e67715ff1d\nReview-Session: d2499a81-9e20-47d7-8b25-19004399901c",
+      "author": {"login": "ThomasGinter"}
     },
     {
       "id": 8108975019,
       "created_at": "2026-12-27T01:44:52Z",
-      "body": "Verdict: REVISE @1e096735a23c71860ab44ba0ce2acb16556db17e (round 2/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 38a84bdf-e56b-4f89-9e67-21527c697f82\nReview-Session: a7945054-7dee-410c-b17c-eb259f63b160"
+      "body": "Verdict: REVISE @1e096735a23c71860ab44ba0ce2acb16556db17e (round 2/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 38a84bdf-e56b-4f89-9e67-21527c697f82\nReview-Session: a7945054-7dee-410c-b17c-eb259f63b160",
+      "author": {"login": "ThomasGinter"}
     },
     {
       "id": 8109258838,
       "created_at": "2026-12-27T02:00:33Z",
-      "body": "Verdict: REVISE @69131cc5e0847716914811b6f37760fd649539de (round 3/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 7d2e8316-33c6-4f46-8fd6-14749a4b842f\nReview-Session: d9998b40-8ecf-4e9f-bf08-a04a4101be9a"
+      "body": "Verdict: REVISE @69131cc5e0847716914811b6f37760fd649539de (round 3/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 7d2e8316-33c6-4f46-8fd6-14749a4b842f\nReview-Session: d9998b40-8ecf-4e9f-bf08-a04a4101be9a",
+      "author": {"login": "ThomasGinter"}
     }
   ],
   "check_runs": [
