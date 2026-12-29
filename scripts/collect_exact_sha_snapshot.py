@@ -5,6 +5,8 @@ Uses `gh api` GET with pagination, joins check runs to workflow runs, and
 parses pull_request path filters from workflow YAML with a small line parser
 (no PyYAML). --sanitize strips comment text down to the verdict first line
 and the first independence lines so the snapshot carries no extra prose.
+Without --pr, PRs come from the workflow_run event payload (GITHUB_EVENT_PATH);
+%d in --out is replaced by the PR number so several PRs never overwrite one file.
 Exit codes: 0 collected, 1 collection failed, 2 writing the output failed.
 The CI wrapper treats every non-zero exit as a warning, never a failed job.
 """
@@ -13,10 +15,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -278,26 +282,105 @@ def collect_snapshot(repo: str, pr: int, sanitize: bool = False, runner=_run_gh)
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", required=True, help="owner/name")
-    parser.add_argument("--pr", required=True, type=int)
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--sanitize", action="store_true",
-                        help="keep only verdict first lines and independence lines")
-    args = parser.parse_args(argv)
+def _pr_numbers(rows: object) -> list[int]:
+    numbers: list[int] = []
+    for row in rows if isinstance(rows, list) else []:
+        number = row.get("number") if isinstance(row, dict) else None
+        if isinstance(number, int) and number not in numbers:
+            numbers.append(number)
+    return numbers
+
+
+def resolve_workflow_run_prs(payload: object, repo: str, runner=_run_gh) -> list[int]:
+    """PR numbers for a workflow_run event payload. Reads
+    payload["pull_requests"] first; when empty (fork PRs), falls back to open
+    PRs at head_repository owner (or the repo owner) and head_branch via the
+    read-only API."""
+    data = payload if isinstance(payload, dict) else {}
+    numbers = _pr_numbers(data.get("pull_requests"))
+    if numbers:
+        return numbers
+    return _open_pr_numbers(repo, data.get("head_branch"),
+                            _head_owner(data, repo), runner)
+
+
+def _head_owner(data: dict, repo: str) -> str:
+    head_repo = data.get("head_repository")
+    owner_obj = head_repo.get("owner") if isinstance(head_repo, dict) else None
+    owner = owner_obj.get("login") if isinstance(owner_obj, dict) else None
+    return owner if isinstance(owner, str) and owner else repo.split("/", 1)[0]
+
+
+def _open_pr_numbers(repo: str, head_branch: object, owner: str, runner) -> list[int]:
+    if not isinstance(head_branch, str) or not head_branch:
+        return []
+    head = quote(f"{owner}:{head_branch}", safe=":")
+    endpoint = f"repos/{repo}/pulls?state=open&head={head}&per_page=100"
+    return _pr_numbers(runner(["gh", "api", "--method", "GET", endpoint]))
+
+
+def _workflow_run_event_payload() -> object:
+    path = os.environ.get("GITHUB_EVENT_PATH")
+    if not path:
+        return {}
     try:
-        snapshot = collect_snapshot(args.repo, args.pr, sanitize=args.sanitize)
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return data.get("workflow_run") or {}
+
+
+def _target_prs(args: argparse.Namespace) -> list[int]:
+    if args.pr is not None:
+        return [args.pr]
+    payload = _workflow_run_event_payload()
+    if not isinstance(payload, dict) or payload.get("event") != "pull_request":
+        return []
+    try:
+        numbers = resolve_workflow_run_prs(payload, args.repo)
+    except CollectError as err:
+        print(f"collect_exact_sha_snapshot: PR lookup failed: {err}", file=sys.stderr)
+        return []
+    if not numbers:
+        print("collect_exact_sha_snapshot: no associated open PR for the "
+              "workflow_run (fork PR or deleted branch); nothing to report",
+              file=sys.stderr)
+    return numbers
+
+
+def _collect_one(repo: str, pr: int, out: Path, sanitize: bool) -> int:
+    try:
+        snapshot = collect_snapshot(repo, pr, sanitize=sanitize)
     except (CollectError, KeyError, TypeError) as err:
         print(f"collect_exact_sha_snapshot: collection failed: {err}", file=sys.stderr)
         return 1
     try:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as err:
-        print(f"collect_exact_sha_snapshot: writing {args.out} failed: {err}", file=sys.stderr)
+        print(f"collect_exact_sha_snapshot: writing {out} failed: {err}", file=sys.stderr)
         return 2
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", required=True, help="owner/name")
+    parser.add_argument("--pr", type=int,
+                        help="PR number; without it, resolve PRs from the "
+                             "workflow_run event payload in GITHUB_EVENT_PATH")
+    parser.add_argument("--out", required=True, type=Path,
+                        help="output path; %d is replaced by the PR number")
+    parser.add_argument("--sanitize", action="store_true",
+                        help="keep only verdict first lines and independence lines")
+    args = parser.parse_args(argv)
+    worst = 0
+    for pr in _target_prs(args):
+        out = Path(str(args.out).replace("%d", str(pr)))
+        worst = max(worst, _collect_one(args.repo, pr, out, args.sanitize))
+    return worst
 
 
 if __name__ == "__main__":

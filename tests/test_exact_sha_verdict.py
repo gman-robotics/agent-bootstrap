@@ -1,7 +1,9 @@
 """Tests for scripts/exact_sha_verdict.py + collector (GMA-784).
 
 Report-only exact-SHA verdict check: replay fixtures, planted failures,
-CLI exit behavior, collector sanitization, and the report-only workflow file.
+run-level helpers, CLI exit behavior, collector gh/YAML/sanitization branches,
+workflow_run PR resolution, and the report-only workflow file.
+Every test runs in-process with GITHUB_STEP_SUMMARY pointed at a temp file.
 Stdlib only; no network.
 """
 
@@ -12,6 +14,7 @@ import copy
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -48,6 +51,11 @@ HEAD = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 
+class IsolatedSummaryTestCase(unittest.TestCase):
+    def setUp(self):
+        isolate_step_summary(self)
+
+
 def load_fixture(directory: Path, name: str) -> dict:
     return json.loads((directory / f"{name}.json").read_text(encoding="utf-8"))
 
@@ -79,10 +87,34 @@ def base_snapshot(**overrides) -> dict:
     return snap
 
 
-def run_cli(*argv: str) -> tuple[int, str, str]:
+@contextlib.contextmanager
+def captured_output():
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        yield out, err
+
+
+def isolate_step_summary(test: unittest.TestCase) -> None:
+    """No test in this module may write into a real GITHUB_STEP_SUMMARY.
+    Every test gets a fresh temp file; the environment is restored afterward.
+    Summary-writing tests override it with their own temp file."""
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    patcher = mock.patch.dict(
+        os.environ, {"GITHUB_STEP_SUMMARY": str(Path(tmp.name) / "summary.md")})
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
+def run_cli(*argv: str) -> tuple[int, str, str]:
+    with captured_output() as (out, err):
         code = esv.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def run_collector_cli(*argv: str) -> tuple[int, str, str]:
+    with captured_output() as (out, err):
+        code = collector.main(list(argv))
     return code, out.getvalue(), err.getvalue()
 
 
@@ -105,7 +137,7 @@ def actions_check(name: str = "unit", suite: int = 101, status: str = "completed
             "details_url": f"https://github.com/o/r/actions/runs/{suite}/job/1"}
 
 
-class ReplayTests(unittest.TestCase):
+class ReplayTests(IsolatedSummaryTestCase):
     def test_all_ten_replay_fixtures_pass(self):
         for name in REPLAY_NAMES:
             with self.subTest(fixture=name):
@@ -161,7 +193,7 @@ class ReplayTests(unittest.TestCase):
                 self.assertEqual(report["verdict"]["cap"], 2)
 
 
-class PlantedVerdictTests(unittest.TestCase):
+class PlantedVerdictTests(IsolatedSummaryTestCase):
     def test_stale_sha_fails_a(self):
         report = planted_report("stale-sha")
         self.assertEqual(report["a"], "fail")
@@ -237,7 +269,7 @@ class PlantedVerdictTests(unittest.TestCase):
         self.assertEqual(report["a"], "pass")
 
 
-class PlantedCheckTests(unittest.TestCase):
+class PlantedCheckTests(IsolatedSummaryTestCase):
     def test_red_check_fails_c(self):
         report = planted_report("red-check")
         self.assertEqual(report["c"], "fail")
@@ -316,7 +348,7 @@ class PlantedCheckTests(unittest.TestCase):
         self.assertEqual(report["c"], "pass")
 
 
-class RunLevelCheckTests(unittest.TestCase):
+class RunLevelCheckTests(IsolatedSummaryTestCase):
     def test_bad_run_without_check_runs_fails_c_and_warns(self):
         for conclusion in sorted(esv.BAD_CONCLUSIONS):
             with self.subTest(conclusion=conclusion):
@@ -343,26 +375,84 @@ class RunLevelCheckTests(unittest.TestCase):
         self.assertEqual(report["c"], "pass")
         self.assertEqual(report["warnings"], [])
 
-    def test_warn_conclusions_warn_without_failing(self):
-        for conclusion in ("timed_out", "action_required", "startup_failure"):
+    def test_abnormal_conclusions_fail_c_with_kept_checks(self):
+        for conclusion in sorted(esv.FAIL_CONCLUSIONS - esv.BAD_CONCLUSIONS):
             with self.subTest(conclusion=conclusion):
                 snap = base_snapshot(
                     check_runs=[actions_check(conclusion=conclusion)],
                     workflow_runs=[workflow_run(conclusion=conclusion)])
                 report = esv.evaluate(snap)
-                self.assertEqual(report["c"], "pass")
-                self.assertEqual(report["result"], "pass")
+                self.assertEqual(report["c"], "fail")
+                self.assertEqual(report["result"], "fail")
                 self.assertTrue(any(conclusion in w for w in report["warnings"]),
                                 report["warnings"])
 
-    def test_run_warn_conclusion_without_check_runs_warns_not_fails(self):
-        for conclusion in ("timed_out", "action_required", "startup_failure"):
+    def test_abnormal_run_conclusion_fails_even_with_green_kept_checks(self):
+        for conclusion in sorted(esv.ABNORMAL_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                snap = base_snapshot(
+                    check_runs=[actions_check()],
+                    workflow_runs=[workflow_run(conclusion=conclusion)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "fail")
+                self.assertEqual(report["result"], "fail")
+                self.assertTrue(any(conclusion in w and "failing (c)" in w
+                                    for w in report["warnings"]), report["warnings"])
+
+    def test_bad_run_conclusion_with_green_kept_checks_lets_checks_decide(self):
+        for conclusion in sorted(esv.BAD_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                snap = base_snapshot(
+                    check_runs=[actions_check()],
+                    workflow_runs=[workflow_run(conclusion=conclusion)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "pass")
+                self.assertTrue(any("kept checks decide" in w
+                                    for w in report["warnings"]), report["warnings"])
+
+    def test_abnormal_run_conclusion_without_check_runs_fails(self):
+        for conclusion in sorted(esv.FAIL_CONCLUSIONS - esv.BAD_CONCLUSIONS):
             with self.subTest(conclusion=conclusion):
                 snap = base_snapshot(workflow_runs=[workflow_run(conclusion=conclusion)])
                 report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "fail")
+                self.assertEqual(report["result"], "fail")
+                self.assertTrue(any(conclusion in w and "no check runs" in w
+                                    for w in report["warnings"]), report["warnings"])
+
+    def test_unfinished_pr_run_is_pending_even_with_green_checks(self):
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                snap = base_snapshot(check_runs=[actions_check()],
+                                     workflow_runs=[workflow_run(status=status,
+                                                                 conclusion=None)])
+                report = esv.evaluate(snap)
+                self.assertEqual(report["c"], "pending")
+                self.assertEqual(report["result"], "pending")
+
+    def test_failure_wins_over_pending_pr_run(self):
+        snap = base_snapshot(
+            check_runs=[actions_check(conclusion="failure")],
+            workflow_runs=[workflow_run(conclusion="failure"),
+                           workflow_run(run_id=1002, suite=102,
+                                        status="in_progress", conclusion=None)])
+        report = esv.evaluate(snap)
+        self.assertEqual(report["c"], "fail")
+        self.assertEqual(report["result"], "fail")
+
+    def test_excluded_pending_runs_do_not_make_report_pending(self):
+        excluded = [
+            dict(workflow_run(status="queued", conclusion=None), event="push"),
+            dict(workflow_run(status="queued", conclusion=None), head_sha=OTHER),
+            workflow_run(status="queued", conclusion=None,
+                         path=".github/workflows/exact-sha-verdict.yml"),
+        ]
+        for run in excluded:
+            with self.subTest(run=run):
+                report = esv.evaluate(base_snapshot(workflow_runs=[run]))
                 self.assertEqual(report["c"], "pass")
-                self.assertTrue(any(conclusion in w for w in report["warnings"]),
-                                report["warnings"])
+                self.assertEqual(report["result"], "pass")
+                self.assertEqual(report["warnings"], [])
 
     def test_bad_push_run_without_check_runs_is_ignored(self):
         snap = base_snapshot(workflow_runs=[workflow_run(event="push", conclusion="failure")])
@@ -401,7 +491,96 @@ class RunLevelCheckTests(unittest.TestCase):
                         report["warnings"])
 
 
-class PathFilterTests(unittest.TestCase):
+class RunLevelHelperTests(IsolatedSummaryTestCase):
+    def test_gating_pr_runs_filters_event_sha_and_reporter(self):
+        runs = [
+            workflow_run(),
+            workflow_run(run_id=1002, event="push"),
+            dict(workflow_run(run_id=1003), head_sha=OTHER),
+            workflow_run(run_id=1004, path=".github/workflows/exact-sha-verdict.yml"),
+            workflow_run(run_id=1005, path=".github/workflows/exact-sha-verdict.yaml"),
+        ]
+        kept = esv._gating_pr_runs({"workflow_runs": runs}, HEAD)
+        self.assertEqual([r["id"] for r in kept], [1001])
+        self.assertEqual(esv._gating_pr_runs({}, HEAD), [])
+
+    def test_gating_pr_runs_tolerates_missing_path(self):
+        run = workflow_run()
+        del run["path"]
+        self.assertEqual(esv._gating_pr_runs({"workflow_runs": [run]}, HEAD), [run])
+
+    def test_covered_run_keys_use_pull_request_checks_only(self):
+        kept = [dict(actions_check(), event="pull_request", run_id=1001),
+                dict(actions_check(name="push-job", suite=102), event=None, run_id=1002)]
+        suites, runs = esv._covered_run_keys(kept)
+        self.assertEqual(suites, {101})
+        self.assertEqual(runs, {1001})
+
+    def test_run_has_checks_matches_suite_or_id(self):
+        self.assertTrue(esv._run_has_checks(workflow_run(), {101}, set()))
+        self.assertTrue(esv._run_has_checks(workflow_run(suite=999), set(), {1001}))
+        self.assertFalse(esv._run_has_checks(workflow_run(), {102}, {1002}))
+
+    def test_bare_run_status_fail_and_green(self):
+        for conclusion in sorted(esv.FAIL_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                status, warning = esv._bare_run_status(workflow_run(conclusion=conclusion))
+                self.assertEqual(status, "fail")
+                self.assertIn("no check runs", warning)
+        self.assertEqual(esv._bare_run_status(workflow_run()), (None, None))
+
+    def test_bad_run_warning_none_for_green(self):
+        self.assertIsNone(esv._bad_run_warning(workflow_run()))
+        self.assertIn("failing (c)", esv._bad_run_warning(workflow_run(conclusion="failure")))
+
+    def test_covered_run_status_bad_conclusions_let_checks_decide(self):
+        self.assertEqual(esv._covered_run_status(workflow_run()), (None, None))
+        for conclusion in sorted(esv.BAD_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                status, warning = esv._covered_run_status(workflow_run(conclusion=conclusion))
+                self.assertIsNone(status)
+                self.assertIn("its kept checks decide (c)", warning)
+
+    def test_covered_run_status_abnormal_conclusions_fail(self):
+        for conclusion in sorted(esv.ABNORMAL_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                status, warning = esv._covered_run_status(workflow_run(conclusion=conclusion))
+                self.assertEqual(status, "fail")
+                self.assertIn("failing (c)", warning)
+
+    def test_run_level_status_combines_bare_and_covered_runs(self):
+        snap = base_snapshot(workflow_runs=[
+            workflow_run(conclusion="failure"),
+            workflow_run(run_id=1002, suite=102, status="queued", conclusion=None),
+            workflow_run(run_id=1003, suite=103, conclusion="timed_out"),
+        ])
+        kept = [dict(actions_check(suite=103), event="pull_request", run_id=1003)]
+        statuses, warnings = esv._run_level_status(snap, HEAD, kept)
+        self.assertEqual(statuses, ["fail", "pending", "fail"])
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(any("no check runs" in w for w in warnings))
+        self.assertTrue(any("timed_out" in w and "failing (c)" in w for w in warnings))
+
+    def test_run_level_status_pending_for_unfinished_covered_run(self):
+        snap = base_snapshot(workflow_runs=[
+            workflow_run(status="in_progress", conclusion=None)])
+        kept = [dict(actions_check(), event="pull_request", run_id=1001)]
+        statuses, warnings = esv._run_level_status(snap, HEAD, kept)
+        self.assertEqual(statuses, ["pending"])
+        self.assertEqual(warnings, [])
+
+    def test_check_status_abnormal_conclusions_fail(self):
+        for conclusion in sorted(esv.FAIL_CONCLUSIONS):
+            with self.subTest(conclusion=conclusion):
+                status, warning = esv._check_status(actions_check(conclusion=conclusion))
+                self.assertEqual(status, "fail")
+                self.assertIn(conclusion, warning)
+        self.assertEqual(esv._check_status(actions_check()), ("pass", None))
+        self.assertEqual(esv._check_status(actions_check(status="queued", conclusion=None)),
+                         ("pending", None))
+
+
+class PathFilterTests(IsolatedSummaryTestCase):
     def test_matched_filter_has_no_skip_line(self):
         report = planted_report("path-filter-matched")
         self.assertEqual(report["path_filter_skips"], [])
@@ -461,7 +640,25 @@ class PathFilterTests(unittest.TestCase):
         self.assertTrue(esv.filter_matches(filt, ["src/generated/api.py", "src/main.py"]))
 
 
-class CliTests(unittest.TestCase):
+class CliTests(IsolatedSummaryTestCase):
+    def test_step_summary_isolation_redirects_and_restores(self):
+        original = os.environ.copy()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                real = Path(tmp) / "real-summary.md"
+                os.environ["GITHUB_STEP_SUMMARY"] = str(real)
+                with mock.patch.dict(os.environ,
+                                     {"GITHUB_STEP_SUMMARY": str(Path(tmp) / "isolated.md")}):
+                    code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
+                    self.assertEqual(code, 0)
+                    self.assertIn("result: pass",
+                                  (Path(tmp) / "isolated.md").read_text(encoding="utf-8"))
+                self.assertEqual(os.environ["GITHUB_STEP_SUMMARY"], str(real))
+                self.assertFalse(real.exists())
+        finally:
+            os.environ.clear()
+            os.environ.update(original)
+
     def test_text_report_on_pass_fixture(self):
         code, out, err = run_cli(str(REPLAY_DIR / "gville-110.json"))
         self.assertEqual(code, 0)
@@ -598,7 +795,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("result: fail", out)
 
 
-class WorkflowFileTests(unittest.TestCase):
+class WorkflowFileTests(IsolatedSummaryTestCase):
     def setUp(self):
         self.text = WORKFLOW.read_text(encoding="utf-8")
 
@@ -650,9 +847,10 @@ class WorkflowFileTests(unittest.TestCase):
         self.assertIn("github.event.issue.number", self.text)
         self.assertIn("github.event.pull_request.number", self.text)
 
-    def test_issue_comment_checks_out_default_branch(self):
-        self.assertIn("github.event_name == 'issue_comment' &&", self.text)
-        self.assertIn("github.event.repository.default_branch", self.text)
+    def test_non_pull_request_events_check_out_default_branch(self):
+        self.assertIn("github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.sha || "
+                      "github.event.repository.default_branch", self.text)
         self.assertIn("github.event.pull_request.head.sha", self.text)
         self.assertNotIn("GITHUB_SHA", self.text)
 
@@ -660,8 +858,52 @@ class WorkflowFileTests(unittest.TestCase):
         eval_block = self.text.split("Evaluate exact-SHA verdict", 1)[1]
         self.assertIn("GITHUB_STEP_SUMMARY", eval_block)
 
+    def test_workflow_run_trigger_watches_test_completed_only(self):
+        on_block = self.text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        wr_block = on_block.split("workflow_run:", 1)[1]
+        self.assertIn('workflows: ["Test"]', wr_block)
+        self.assertIn("types: [completed]", wr_block)
+        test_workflow = (REPO_ROOT / ".github" / "workflows" / "test.yml").read_text(
+            encoding="utf-8")
+        self.assertTrue(test_workflow.startswith("name: Test\n"))
+        self.assertNotIn('workflows: ["Exact-SHA verdict"]', self.text)
 
-class CollectorSanitizeTests(unittest.TestCase):
+    def test_workflow_run_job_gated_to_pull_request_events(self):
+        self.assertIn("github.event_name == 'workflow_run'", self.text)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", self.text)
+
+    def test_pull_request_report_is_provisional(self):
+        eval_block = self.text.split("Evaluate exact-SHA verdict", 1)[1]
+        self.assertIn("provisional report (pull_request", eval_block)
+
+    def test_issue_comment_and_workflow_run_reports_are_authoritative(self):
+        eval_block = self.text.split("Evaluate exact-SHA verdict", 1)[1]
+        self.assertIn("authoritative later report (issue_comment", eval_block)
+        self.assertIn("authoritative later report (post-CI workflow_run refresh", eval_block)
+        self.assertIn("re-reads latest verdict and PR head", eval_block)
+
+    def test_snapshot_written_under_runner_temp_in_both_steps(self):
+        collect_block = self.text.split("Collect snapshot", 1)[1].split(
+            "Evaluate exact-SHA verdict", 1)[0]
+        eval_block = self.text.split("Evaluate exact-SHA verdict", 1)[1]
+        for block in (collect_block, eval_block):
+            self.assertIn("SNAPSHOT_DIR: ${{ runner.temp }}", block)
+            self.assertIn("$SNAPSHOT_DIR", block)
+
+    def test_event_data_flows_through_environment_not_shell_text(self):
+        collect_block = self.text.split("Collect snapshot", 1)[1].split(
+            "Evaluate exact-SHA verdict", 1)[0]
+        self.assertIn('REPO: ${{ github.repository }}', collect_block)
+        self.assertIn('PR_NUMBER: ${{ github.event.issue.number || '
+                      'github.event.pull_request.number }}', collect_block)
+        run_block = collect_block.split("run: |", 1)[1]
+        self.assertNotIn("${{", run_block)
+        eval_run = self.text.split("Evaluate exact-SHA verdict", 1)[1].split("run: |", 1)[1]
+        self.assertNotIn("${{", eval_run)
+        self.assertIn("GITHUB_EVENT_PATH", collect_block)
+
+
+class CollectorSanitizeTests(IsolatedSummaryTestCase):
     def test_sanitize_keeps_verdict_and_first_independence_lines(self):
         body = (
             "Verdict: APPROVE @" + HEAD + " (round 1/2, grok-4.7 high)\n"
@@ -773,7 +1015,7 @@ jobs:
 """
 
 
-class CollectorYamlParserTests(unittest.TestCase):
+class CollectorYamlParserTests(IsolatedSummaryTestCase):
     def test_block_lists(self):
         filt = collector.parse_path_filters(WORKFLOW_YAML)
         self.assertEqual(filt["paths"], ["infra/phase2/**", ".github/workflows/filtered.yml"])
@@ -793,8 +1035,395 @@ class CollectorYamlParserTests(unittest.TestCase):
         filt = collector.parse_path_filters(text)
         self.assertEqual(filt["paths"], ["pr-only/**"])
 
+    def test_on_inline_list_has_no_filters(self):
+        filt = collector.parse_path_filters(
+            "on: [push, pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n")
+        self.assertEqual(filt, {"paths": [], "paths_ignore": []})
 
-class CollectorGhTests(unittest.TestCase):
+    def test_comments_and_blank_lines_inside_on_section(self):
+        text = (
+            "on:\n"
+            "  # trigger list\n"
+            "\n"
+            "  pull_request:\n"
+            "    # only infra\n"
+            "\n"
+            "    paths:\n"
+            "      # keep\n"
+            "\n"
+            "      - 'infra/**'\n"
+        )
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt["paths"], ["infra/**"])
+
+    def test_other_triggers_before_pull_request_are_skipped(self):
+        text = (
+            "on:\n"
+            "  workflow_dispatch:\n"
+            "    inputs:\n"
+            "      paths:\n"
+            "        - not-a-filter\n"
+            "  schedule:\n"
+            "    - cron: '0 0 * * *'\n"
+            "  pull_request:\n"
+            "    paths:\n"
+            "      - 'src/**'\n"
+        )
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt["paths"], ["src/**"])
+
+    def test_nested_pull_request_under_another_trigger_is_ignored(self):
+        text = (
+            "on:\n"
+            "  workflow_call:\n"
+            "    outputs:\n"
+            "      pull_request:\n"
+            "        paths:\n"
+            "          - 'nested/**'\n"
+        )
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt, {"paths": [], "paths_ignore": []})
+
+    def test_stops_before_later_top_level_sections(self):
+        text = (
+            "on:\n"
+            "  push:\n"
+            "jobs:\n"
+            "  pull_request:\n"
+            "    paths:\n"
+            "      - 'not-on/**'\n"
+        )
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt, {"paths": [], "paths_ignore": []})
+
+    def test_on_section_at_end_of_input(self):
+        self.assertEqual(collector.parse_path_filters("name: X\non:\n"),
+                         {"paths": [], "paths_ignore": []})
+
+    def test_pull_request_section_at_end_of_input(self):
+        self.assertEqual(collector.parse_path_filters("on:\n  pull_request:\n"),
+                         {"paths": [], "paths_ignore": []})
+
+    def test_quoted_on_key_variants(self):
+        for key in ("'on':", '"on":'):
+            with self.subTest(key=key):
+                text = f"{key}\n  pull_request:\n    paths:\n      - 'src/**'\n"
+                self.assertEqual(collector.parse_path_filters(text)["paths"], ["src/**"])
+
+    def test_indented_on_key_is_not_the_trigger_section(self):
+        text = "jobs:\n  build:\n    on:\n      pull_request:\n        paths:\n          - x\n"
+        self.assertEqual(collector.parse_path_filters(text),
+                         {"paths": [], "paths_ignore": []})
+
+    def test_unrelated_keys_inside_pull_request_are_skipped(self):
+        text = (
+            "on:\n"
+            "  pull_request:\n"
+            "    types: [opened, synchronize]\n"
+            "    branches:\n"
+            "      - main\n"
+            "    paths-ignore:\n"
+            "      - 'docs/**'\n"
+        )
+        filt = collector.parse_path_filters(text)
+        self.assertEqual(filt, {"paths": [], "paths_ignore": ["docs/**"]})
+
+
+class CollectorHelperTests(IsolatedSummaryTestCase):
+    def test_paginate_non_list_payload_raises(self):
+        with self.assertRaises(collector.CollectError):
+            collector.gh_api_paginate("repos/o/r/x", runner=lambda argv: {"bad": 1})
+
+    def test_paginate_non_list_wrapped_chunk_raises(self):
+        with self.assertRaises(collector.CollectError):
+            collector.gh_api_paginate("repos/o/r/x", key="rows",
+                                      runner=lambda argv: {"rows": "nope"})
+
+    def test_flow_items_ignores_empty_entries(self):
+        self.assertEqual(collector._flow_items("['a', , 'b' ]"), ["a", "b"])
+        self.assertEqual(collector._flow_items("not-a-list"), [])
+
+    def test_strip_quotes_leaves_mismatched_quotes(self):
+        self.assertEqual(collector._strip_quotes("'a/**\""), "'a/**\"")
+        self.assertEqual(collector._strip_quotes("'"), "'")
+
+    def test_list_after_key_stops_at_non_item_line(self):
+        lines = ["    paths:", "      - 'a/**'", "    paths-ignore:", "      - 'docs/**'"]
+        items, stop = collector._list_after_key(lines, 0, 4)
+        self.assertEqual(items, ["a/**"])
+        self.assertEqual(stop, 2)
+
+    def test_workflow_run_rows_defaults(self):
+        rows = collector._workflow_run_rows([{"id": 5}])
+        self.assertEqual(rows[0]["path"], "")
+        self.assertIsNone(rows[0]["event"])
+
+    def test_comment_rows_without_sanitize_keep_full_body(self):
+        raw = [{"id": 1, "created_at": "t", "body": "Verdict: x\nextra prose"}]
+        rows = collector._comment_rows(raw, sanitize=False)
+        self.assertEqual(rows[0]["body"], "Verdict: x\nextra prose")
+        self.assertEqual(collector._comment_rows([{"id": 2}], sanitize=False)[0]["body"], "")
+
+    def test_check_run_rows_without_app_or_suite(self):
+        rows = collector._check_run_rows([{"name": "unit"}])
+        self.assertIsNone(rows[0]["app_slug"])
+        self.assertIsNone(rows[0]["check_suite_id"])
+
+    def test_workflow_paths_listing_failure_returns_empty(self):
+        def fail(argv):
+            raise collector.CollectError("down")
+
+        self.assertEqual(collector._workflow_paths("o/r", HEAD, fail), [])
+
+    def test_workflow_paths_non_list_or_odd_items(self):
+        self.assertEqual(collector._workflow_paths("o/r", HEAD, lambda argv: {"x": 1}), [])
+        listing = ["not-a-dict", {"path": 5}, {"path": ".github/workflows/readme.txt"},
+                   {"path": ".github/workflows/b.yaml"}, {"path": ".github/workflows/a.yml"}]
+        paths = collector._workflow_paths("o/r", HEAD, lambda argv: listing)
+        self.assertEqual(paths, [".github/workflows/a.yml", ".github/workflows/b.yaml"])
+
+    def test_workflow_file_non_string_payload_is_none(self):
+        self.assertIsNone(collector._workflow_file("o/r", "p", HEAD, lambda argv: {"x": 1}))
+
+    def test_path_filter_rows_skips_failed_fetch_and_unfiltered_yaml(self):
+        listing = [{"path": ".github/workflows/a.yml"}, {"path": ".github/workflows/b.yml"},
+                   {"path": ".github/workflows/c.yml"}]
+
+        def runner(argv):
+            target = argv[4]
+            if "contents/.github/workflows?" in target:
+                return listing
+            if "a.yml" in target:
+                raise collector.CollectError("gone")
+            if "b.yml" in target:
+                return "on:\n  pull_request:\n"
+            return "on:\n  pull_request:\n    paths:\n      - 'src/**'\n"
+
+        rows = collector._path_filter_rows("o/r", [], HEAD, runner)
+        self.assertEqual(rows, [{"workflow_path": ".github/workflows/c.yml",
+                                 "paths": ["src/**"], "paths_ignore": []}])
+
+    def test_collect_snapshot_rejects_non_object_pr_payload(self):
+        with self.assertRaises(collector.CollectError):
+            collector.collect_snapshot("o/r", 1, runner=lambda argv: [])
+
+    def test_main_collection_failure_returns_1(self):
+        with mock.patch.object(collector, "collect_snapshot",
+                               side_effect=collector.CollectError("api down")):
+            with tempfile.TemporaryDirectory() as tmp:
+                code, out, err = run_collector_cli(
+                    "--repo", "o/r", "--pr", "3", "--out", str(Path(tmp) / "s.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("collection failed", err)
+
+    def test_main_write_failure_returns_2(self):
+        with mock.patch.object(collector, "collect_snapshot", return_value={"pr": 3}):
+            with tempfile.TemporaryDirectory() as tmp:
+                blocker = Path(tmp) / "file"
+                blocker.write_text("x", encoding="utf-8")
+                code, out, err = run_collector_cli(
+                    "--repo", "o/r", "--pr", "3", "--out", str(blocker / "s.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("failed", err)
+
+
+class WorkflowRunPrResolutionTests(IsolatedSummaryTestCase):
+    def test_payload_pull_requests_win_without_api_call(self):
+        calls = []
+
+        def runner(argv):
+            calls.append(argv)
+            return []
+
+        payload = {"pull_requests": [{"number": 7}, {"number": 8}, {"number": 7}],
+                   "head_branch": "feature"}
+        self.assertEqual(collector.resolve_workflow_run_prs(payload, "o/r", runner), [7, 8])
+        self.assertEqual(calls, [])
+
+    def test_payload_odd_entries_are_skipped(self):
+        payload = {"pull_requests": [None, {"number": "7"}, {"number": 8}]}
+        self.assertEqual(collector.resolve_workflow_run_prs(
+            payload, "o/r", lambda argv: []), [8])
+
+    def test_empty_payload_falls_back_to_owner_head_lookup(self):
+        calls = []
+
+        def runner(argv):
+            calls.append(argv)
+            return [{"number": 9}, None, {"number": "x"}, {"number": 9}]
+
+        payload = {"pull_requests": [], "head_branch": "feature"}
+        self.assertEqual(collector.resolve_workflow_run_prs(payload, "o/r", runner), [9])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:4], ["gh", "api", "--method", "GET"])
+        self.assertIn("repos/o/r/pulls?state=open&head=o:feature", calls[0][4])
+
+    def test_missing_or_non_string_head_branch_returns_empty(self):
+        for payload in ({}, {"head_branch": None}, {"head_branch": 5},
+                        {"head_branch": ""}, None, "not-a-dict"):
+            with self.subTest(payload=payload):
+                calls = []
+                self.assertEqual(collector.resolve_workflow_run_prs(
+                    payload, "o/r", lambda argv: calls.append(argv) or []), [])
+                self.assertEqual(calls, [])
+
+    def test_non_list_lookup_payload_returns_empty(self):
+        self.assertEqual(collector.resolve_workflow_run_prs(
+            {"head_branch": "feature"}, "o/r", lambda argv: {"message": "no"}), [])
+
+    def test_fork_head_repository_owner_used_in_lookup(self):
+        calls = []
+
+        def runner(argv):
+            calls.append(argv)
+            return [{"number": 11}]
+
+        payload = {"pull_requests": [], "head_branch": "feature",
+                   "head_repository": {"owner": {"login": "fork-owner"}}}
+        self.assertEqual(collector.resolve_workflow_run_prs(payload, "o/r", runner), [11])
+        self.assertIn("head=fork-owner:feature", calls[0][4])
+
+    def test_head_branch_is_url_encoded(self):
+        calls = []
+
+        def runner(argv):
+            calls.append(argv)
+            return []
+
+        payload = {"pull_requests": [], "head_branch": "feat/a b&c=d"}
+        collector.resolve_workflow_run_prs(payload, "o/r", runner)
+        self.assertIn("head=o:feat%2Fa%20b%26c%3Dd", calls[0][4])
+
+    def test_malformed_head_repository_falls_back_to_repo_owner(self):
+        for head_repo in ("not-a-dict", {}, {"owner": None}, {"owner": "not-a-dict"},
+                          {"owner": {}}, {"owner": {"login": 5}}, {"owner": {"login": ""}}):
+            with self.subTest(head_repository=head_repo):
+                calls = []
+
+                def runner(argv):
+                    calls.append(argv)
+                    return []
+
+                payload = {"pull_requests": [], "head_branch": "feature",
+                           "head_repository": head_repo}
+                collector.resolve_workflow_run_prs(payload, "o/r", runner)
+                self.assertIn("head=o:feature", calls[0][4])
+
+
+class CollectorWorkflowRunCliTests(IsolatedSummaryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.event_path = Path(self.tmp.name) / "event.json"
+        patcher = mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(self.event_path)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write_event(self, workflow_run: dict) -> None:
+        self.event_path.write_text(json.dumps({"workflow_run": workflow_run}),
+                                   encoding="utf-8")
+
+    def collect_args(self) -> list[str]:
+        return ["--repo", "o/r", "--out", str(Path(self.tmp.name) / "snap-%d.json")]
+
+    def test_explicit_pr_ignores_event_payload(self):
+        self.write_event({"event": "push"})
+        with mock.patch.object(collector, "collect_snapshot",
+                               return_value={"pr": 3}) as collect:
+            code, out, err = run_collector_cli(*self.collect_args(), "--pr", "3")
+        self.assertEqual(code, 0)
+        collect.assert_called_once()
+        self.assertTrue((Path(self.tmp.name) / "snap-3.json").exists())
+
+    def test_workflow_run_collects_each_associated_pr(self):
+        self.write_event({"event": "pull_request",
+                          "pull_requests": [{"number": 3}, {"number": 4}]})
+        with mock.patch.object(collector, "collect_snapshot",
+                               side_effect=lambda repo, pr, sanitize=False: {"pr": pr}):
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        for pr in (3, 4):
+            data = json.loads((Path(self.tmp.name) / f"snap-{pr}.json").read_text())
+            self.assertEqual(data["pr"], pr)
+
+    def test_one_pr_failure_keeps_other_prs_and_returns_worst_code(self):
+        self.write_event({"event": "pull_request",
+                          "pull_requests": [{"number": 3}, {"number": 4}]})
+
+        def collect(repo, pr, sanitize=False):
+            if pr == 3:
+                raise collector.CollectError("api down")
+            return {"pr": pr}
+
+        with mock.patch.object(collector, "collect_snapshot", side_effect=collect):
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 1)
+        self.assertIn("collection failed", err)
+        self.assertTrue((Path(self.tmp.name) / "snap-4.json").exists())
+
+    def test_non_pull_request_workflow_run_is_skipped(self):
+        self.write_event({"event": "push", "pull_requests": [{"number": 3}]})
+        with mock.patch.object(collector, "collect_snapshot") as collect:
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+    def test_no_associated_pr_warns_and_exits_zero(self):
+        self.write_event({"event": "pull_request", "pull_requests": [],
+                          "head_branch": "feature"})
+        with mock.patch.object(collector, "resolve_workflow_run_prs", return_value=[]):
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        self.assertIn("no associated open PR", err)
+
+    def test_lookup_failure_warns_and_exits_zero(self):
+        self.write_event({"event": "pull_request", "pull_requests": [],
+                          "head_branch": "feature"})
+        with mock.patch.object(collector, "resolve_workflow_run_prs",
+                               side_effect=collector.CollectError("api down")):
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        self.assertIn("PR lookup failed", err)
+
+    def test_non_dict_workflow_run_payload_is_skipped(self):
+        self.event_path.write_text(json.dumps({"workflow_run": "not-a-dict"}),
+                                   encoding="utf-8")
+        with mock.patch.object(collector, "collect_snapshot") as collect:
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+    def test_missing_event_file_is_skipped(self):
+        with mock.patch.object(collector, "collect_snapshot") as collect:
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+    def test_invalid_event_json_is_skipped(self):
+        self.event_path.write_text("{not json", encoding="utf-8")
+        with mock.patch.object(collector, "collect_snapshot") as collect:
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+    def test_non_object_event_json_is_skipped(self):
+        self.event_path.write_text("[1, 2]", encoding="utf-8")
+        with mock.patch.object(collector, "collect_snapshot") as collect:
+            code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+    def test_no_event_path_env_is_skipped(self):
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_EVENT_PATH"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch.object(collector, "collect_snapshot") as collect:
+                code, out, err = run_collector_cli(*self.collect_args())
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+
+class CollectorGhTests(IsolatedSummaryTestCase):
     def test_gh_api_paginate_uses_get_and_page(self):
         calls = []
 
@@ -828,7 +1457,56 @@ class CollectorGhTests(unittest.TestCase):
         self.assertEqual(clean["body"], "")
 
 
-class EvaluateShapeTests(unittest.TestCase):
+def completed_proc(stdout: str) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=stdout, stderr="")
+
+
+class RunGhTests(IsolatedSummaryTestCase):
+    def test_json_success(self):
+        with mock.patch.object(collector.subprocess, "run",
+                               return_value=completed_proc('{"a": 1}')) as run:
+            self.assertEqual(collector._run_gh(["gh", "api", "repos/o/r"]), {"a": 1})
+        run.assert_called_once_with(["gh", "api", "repos/o/r"], check=True,
+                                    capture_output=True, text=True)
+
+    def test_raw_accept_returns_stdout_untouched(self):
+        raw = "on:\n  pull_request:\n"
+        argv = ["gh", "api", "repos/o/r/contents/x", "-H",
+                f"Accept: {collector.RAW_ACCEPT}"]
+        with mock.patch.object(collector.subprocess, "run",
+                               return_value=completed_proc(raw)):
+            self.assertEqual(collector._run_gh(argv), raw)
+
+    def test_file_not_found_raises_collect_error(self):
+        with mock.patch.object(collector.subprocess, "run",
+                               side_effect=FileNotFoundError("no gh")):
+            with self.assertRaises(collector.CollectError) as ctx:
+                collector._run_gh(["gh", "api", "x"])
+        self.assertIn("gh binary not found", str(ctx.exception))
+
+    def test_called_process_error_uses_stderr(self):
+        err = subprocess.CalledProcessError(1, ["gh"], stderr="  HTTP 404: Not Found \n")
+        with mock.patch.object(collector.subprocess, "run", side_effect=err):
+            with self.assertRaises(collector.CollectError) as ctx:
+                collector._run_gh(["gh", "api", "x"])
+        self.assertIn("gh api failed: HTTP 404: Not Found", str(ctx.exception))
+
+    def test_called_process_error_without_stderr_falls_back_to_str(self):
+        err = subprocess.CalledProcessError(1, ["gh", "api", "x"], stderr="")
+        with mock.patch.object(collector.subprocess, "run", side_effect=err):
+            with self.assertRaises(collector.CollectError) as ctx:
+                collector._run_gh(["gh", "api", "x"])
+        self.assertIn("returned non-zero exit status 1", str(ctx.exception))
+
+    def test_invalid_json_raises_collect_error(self):
+        with mock.patch.object(collector.subprocess, "run",
+                               return_value=completed_proc("{not json")):
+            with self.assertRaises(collector.CollectError) as ctx:
+                collector._run_gh(["gh", "api", "x"])
+        self.assertIn("invalid json", str(ctx.exception))
+
+
+class EvaluateShapeTests(IsolatedSummaryTestCase):
     def test_missing_optional_lists_default_to_empty(self):
         snap = {"repo": "x", "pr": 1, "head_sha": HEAD, "base_ref": "main",
                 "comments": [{"id": 1, "created_at": "2026-12-27T05:00:00Z",
@@ -843,7 +1521,7 @@ class EvaluateShapeTests(unittest.TestCase):
         self.assertEqual(snap, before)
 
 
-class CollectorIntegrationTests(unittest.TestCase):
+class CollectorIntegrationTests(IsolatedSummaryTestCase):
     def test_collect_snapshot_joins_runs_and_lists_unrun_path_filters(self):
         head = HEAD
         workflow = (

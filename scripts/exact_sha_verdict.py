@@ -4,7 +4,9 @@
 Reads one PR snapshot JSON and reports three gates:
   (a) the latest verdict comment matches the PR head SHA (APPROVE or REVISE),
   (b) that verdict passes the independence lint,
-  (c) every required GitHub Actions pull_request check on the head SHA is green.
+  (c) every required GitHub Actions pull_request check on the head SHA is green;
+    any pull_request run on head that is not complete keeps (c) pending.
+timed_out, action_required and startup_failure count as fail, never green.
 Always exits 0; findings print as GitHub ::warning lines. Stdlib only.
 """
 
@@ -27,7 +29,8 @@ WARNING_PREFIX = "::warning title=Exact-SHA verdict::"
 REPORTER_CHECK_NAME = "exact-sha-verdict"
 EXCLUDED_NAME_MARKERS = ("Cursor Approval Agent", "Cursor Security Agent")
 BAD_CONCLUSIONS = frozenset({"failure", "cancelled", "skipped"})
-WARN_CONCLUSIONS = frozenset({"timed_out", "action_required", "startup_failure"})
+ABNORMAL_CONCLUSIONS = frozenset({"timed_out", "action_required", "startup_failure"})
+FAIL_CONCLUSIONS = BAD_CONCLUSIONS | ABNORMAL_CONCLUSIONS
 FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
 RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 RESULT_RANK = {"pass": 0, "pending": 1, "fail": 2}
@@ -161,44 +164,68 @@ def _kept_checks(snapshot: dict, head_sha: object) -> tuple[list[dict], list[str
     return kept, warnings
 
 
+def _gating_pr_runs(snapshot: dict, head_sha: object) -> list[dict]:
+    """pull_request runs on the head SHA, minus push, other SHAs, reporter."""
+    return [run for run in snapshot.get("workflow_runs") or []
+            if run.get("event") == "pull_request"
+            and run.get("head_sha") == head_sha
+            and not _excluded_check_name(run.get("path") or "")]
+
+
+def _covered_run_keys(kept: list[dict]) -> tuple[set, set]:
+    pr_checks = [check for check in kept if check.get("event") == "pull_request"]
+    return ({check.get("check_suite_id") for check in pr_checks},
+            {check.get("run_id") for check in pr_checks})
+
+
+def _run_has_checks(run: dict, covered_suites: set, covered_runs: set) -> bool:
+    return (run.get("check_suite_id") in covered_suites
+            or run.get("id") in covered_runs)
+
+
+def _bad_run_warning(run: dict) -> str | None:
+    conclusion = run.get("conclusion")
+    if conclusion in FAIL_CONCLUSIONS:
+        return (f"pull_request run {run.get('path')} concluded {conclusion} "
+                f"with no check runs on head; failing (c)")
+    return None
+
+
+def _bare_run_status(run: dict) -> tuple[str | None, str | None]:
+    """A completed pull_request run with no kept check run still gates (c):
+    fail conclusions (incl. timed_out/action_required/startup_failure) fail."""
+    warning = _bad_run_warning(run)
+    return ("fail", warning) if warning is not None else (None, None)
+
+
+def _covered_run_status(run: dict) -> tuple[str | None, str | None]:
+    """With kept checks, failure/cancelled/skipped runs let the checks decide;
+    timed_out/action_required/startup_failure runs still fail (c)."""
+    conclusion = run.get("conclusion")
+    if conclusion not in FAIL_CONCLUSIONS:
+        return None, None
+    warning = (f"pull_request run {run.get('path')} concluded {conclusion}; ")
+    if conclusion in ABNORMAL_CONCLUSIONS:
+        return "fail", warning + "failing (c)"
+    return None, warning + "its kept checks decide (c)"
+
+
 def _run_level_status(snapshot: dict, head_sha: object,
                       kept: list[dict]) -> tuple[list[str], list[str]]:
-    """pull_request runs that produced no kept check run still gate (c):
-    failure/cancelled/skipped fail, unfinished runs stay pending.
-    timed_out/action_required/startup_failure only warn."""
-    pr_checks = [check for check in kept if check.get("event") == "pull_request"]
-    covered_suites = {check.get("check_suite_id") for check in pr_checks}
-    covered_runs = {check.get("run_id") for check in pr_checks}
+    covered_suites, covered_runs = _covered_run_keys(kept)
     statuses: list[str] = []
     warnings: list[str] = []
-    for run in snapshot.get("workflow_runs") or []:
-        if run.get("event") != "pull_request" or run.get("head_sha") != head_sha:
-            continue
-        if _excluded_check_name(run.get("path") or ""):
-            continue
-        conclusion = run.get("conclusion")
-        has_checks = (run.get("check_suite_id") in covered_suites
-                      or run.get("id") in covered_runs)
-        if has_checks:
-            if conclusion in BAD_CONCLUSIONS or conclusion in WARN_CONCLUSIONS:
-                warnings.append(
-                    f"pull_request run {run.get('path')} concluded {conclusion}; "
-                    f"its kept checks decide (c)"
-                )
-            continue
+    for run in _gating_pr_runs(snapshot, head_sha):
         if run.get("status") != "completed":
-            statuses.append("pending")
-        elif conclusion in BAD_CONCLUSIONS:
-            statuses.append("fail")
-            warnings.append(
-                f"pull_request run {run.get('path')} concluded {conclusion} "
-                f"with no check runs on head; failing (c)"
-            )
-        elif conclusion in WARN_CONCLUSIONS:
-            warnings.append(
-                f"pull_request run {run.get('path')} concluded {conclusion} "
-                f"with no check runs on head"
-            )
+            status, warning = "pending", None
+        elif _run_has_checks(run, covered_suites, covered_runs):
+            status, warning = _covered_run_status(run)
+        else:
+            status, warning = _bare_run_status(run)
+        if status is not None:
+            statuses.append(status)
+        if warning is not None:
+            warnings.append(warning)
     return statuses, warnings
 
 
@@ -206,10 +233,8 @@ def _check_status(check: dict) -> tuple[str, str | None]:
     conclusion = check.get("conclusion")
     if check.get("status") != "completed":
         return "pending", None
-    if conclusion in BAD_CONCLUSIONS:
-        return "fail", None
-    if conclusion in WARN_CONCLUSIONS:
-        return "pass", f"check {check.get('name')!r} concluded {conclusion}"
+    if conclusion in FAIL_CONCLUSIONS:
+        return "fail", f"check {check.get('name')!r} concluded {conclusion}"
     return "pass", None
 
 
