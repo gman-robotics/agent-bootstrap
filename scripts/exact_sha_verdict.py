@@ -2,11 +2,17 @@
 """Report-only exact-SHA verdict check (GMA-784).
 
 Reads one PR snapshot JSON and reports three gates:
-  (a) the latest verdict comment matches the PR head SHA (APPROVE or REVISE),
+  (a) the latest verdict comment matches the PR head SHA (APPROVE or REVISE)
+    and its author is in review.verdict_authors,
   (b) that verdict passes the independence lint,
   (c) every required GitHub Actions pull_request check on the head SHA is green;
-    any pull_request run on head that is not complete keeps (c) pending.
-timed_out, action_required and startup_failure count as fail, never green.
+    any pull_request run on head that is not complete keeps (c) pending, and
+    no pull_request run or check on head keeps (c) pending too.
+A completed check or run passes only on success; every other conclusion,
+including neutral, stale and null, fails. Covered skipped runs let their kept
+checks decide. Only the latest attempt of each check gates (c).
+A PR that changes the checker itself fails unless the report comes from the
+default-branch checker (checker_source "default_branch").
 Always exits 0; findings print as GitHub ::warning lines. Stdlib only.
 """
 
@@ -34,6 +40,27 @@ FAIL_CONCLUSIONS = BAD_CONCLUSIONS | ABNORMAL_CONCLUSIONS
 FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
 RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 RESULT_RANK = {"pass": 0, "pending": 1, "fail": 2}
+SELF_PATCH_FILES = (
+    "scripts/exact_sha_verdict.py",
+    "scripts/collect_exact_sha_snapshot.py",
+    "scripts/review_policy.py",
+    "docs/shared/policy/review-autonomy.json",
+    ".github/workflows/exact-sha-verdict.yml",
+)
+
+
+def _glob_token(pattern: str, i: int) -> tuple[str, int]:
+    """One regex piece and the next index. '**/' at the pattern start or
+    after '/' also matches zero directories."""
+    if pattern[i:i + 3] == "**/" and (i == 0 or pattern[i - 1] == "/"):
+        return "(?:.*/)?", i + 3
+    if pattern[i:i + 2] == "**":
+        return ".*", i + 2
+    if pattern[i] == "*":
+        return "[^/]*", i + 1
+    if pattern[i] == "?":
+        return "[^/]", i + 1
+    return re.escape(pattern[i]), i + 1
 
 
 def glob_match(pattern: str, path: str) -> bool:
@@ -45,18 +72,8 @@ def glob_match(pattern: str, path: str) -> bool:
     parts: list[str] = []
     i = 0
     while i < len(pattern):
-        char = pattern[i]
-        if char == "*":
-            if pattern[i:i + 2] == "**":
-                parts.append(".*")
-                i += 2
-                continue
-            parts.append("[^/]*")
-        elif char == "?":
-            parts.append("[^/]")
-        else:
-            parts.append(re.escape(char))
-        i += 1
+        token, i = _glob_token(pattern, i)
+        parts.append(token)
     matched = re.fullmatch("".join(parts), path) is not None
     return not matched if negate else matched
 
@@ -82,34 +99,63 @@ def _comment_sort_key(comment: dict) -> tuple[str, int]:
             ident if isinstance(ident, int) else 0)
 
 
+def _is_verdict_candidate(comment: dict) -> bool:
+    body = comment.get("body")
+    if not isinstance(body, str):
+        return False
+    first = body.strip().splitlines()[0].strip() if body.strip() else ""
+    return first.startswith("Verdict:")
+
+
 def latest_verdict_comment(comments: list[dict]) -> dict | None:
+    """Newest comment whose first line starts with 'Verdict:', parseable or
+    not; a malformed latest verdict must not fall back to an older one."""
     for comment in sorted(comments, key=_comment_sort_key, reverse=True):
-        body = comment.get("body")
-        if isinstance(body, str) and rp.parse_verdict(body) is not None:
+        if _is_verdict_candidate(comment):
             return comment
     return None
+
+
+def _author_errors(comment: dict, policy: dict) -> list[str]:
+    login = rp._comment_login(comment)
+    if login is None:
+        return [f"latest verdict comment {comment.get('id')} has no author"]
+    if login.strip().lower() not in rp._verdict_author_set(policy):
+        return [f"latest verdict author {login} is not in review.verdict_authors"]
+    return []
+
+
+def _verdict_gate(comment: dict | None, policy: dict,
+                  head_sha: object) -> tuple[str, list[str], rp.Verdict | None]:
+    if comment is None:
+        return "fail", ["no parseable verdict comment on the PR"], None
+    errors = _author_errors(comment, policy)
+    body = comment.get("body", "")
+    verdict = rp.parse_verdict(body)
+    if verdict is None:
+        lint = rp.lint_verdict(policy, body)
+        errors.append(f"latest verdict comment {comment.get('id')} is malformed: "
+                      + "; ".join(lint))
+        return "fail", errors, None
+    errors.extend(rp.lint_verdict(policy, body))
+    if not _full_head_sha(head_sha):
+        errors.append(f"head_sha {head_sha!r} is not 40 lowercase hex characters")
+    if not errors and not rp.same_sha(verdict.sha, head_sha):
+        errors.append(f"latest verdict sha {verdict.sha} does not match head {head_sha}")
+    return ("fail" if errors else "pass"), errors, verdict
 
 
 def _full_head_sha(head_sha: object) -> bool:
     return isinstance(head_sha, str) and FULL_SHA_RE.fullmatch(head_sha) is not None
 
 
-def _sha_gate(verdict: rp.Verdict | None, lint_errors: list[str],
-              head_sha: object) -> tuple[str, list[str]]:
-    errors = list(lint_errors)
-    if not _full_head_sha(head_sha):
-        errors.append(f"head_sha {head_sha!r} is not 40 lowercase hex characters")
-    if verdict is None:
-        errors.append("no parseable verdict comment on the PR")
-    elif not lint_errors and not errors and not rp.same_sha(verdict.sha, head_sha):
-        errors.append(f"latest verdict sha {verdict.sha} does not match head {head_sha}")
-    return ("fail" if errors else "pass"), errors
-
-
 def _independence_gate(comment: dict | None, policy: dict) -> tuple[str, list[str]]:
     if comment is None:
         return "fail", ["no verdict comment to check for independence"]
-    errors = rp.lint_independence(policy, comment.get("body", ""))
+    body = comment.get("body", "")
+    if rp.parse_verdict(body) is None:
+        return "fail", ["latest verdict comment is not parseable"]
+    errors = rp.lint_independence(policy, body)
     return ("fail" if errors else "pass"), errors
 
 
@@ -142,6 +188,45 @@ def _joined_run(check: dict, by_suite: dict, by_id: dict) -> dict | None:
     return by_id.get(match.group(1)) if match else None
 
 
+def _attempt_key(check: dict) -> tuple:
+    ident = check.get("id")
+    if isinstance(ident, int):
+        return (1, ident)
+    started = check.get("started_at")
+    if isinstance(started, str) and started:
+        return (0, started)
+    return ()
+
+
+def _latest_attempts(checks: list[dict]) -> list[dict]:
+    """One check per group: highest integer id wins (a queued rerun can have
+    a null started_at); started_at orders only id-less groups; duplicates
+    with no usable ordering are all kept."""
+    if len(checks) < 2:
+        return list(checks)
+    keyed = [check for check in checks if _attempt_key(check)]
+    if not keyed:
+        return list(checks)
+    if any(_attempt_key(check)[0] == 1 for check in keyed):
+        pool = [check for check in keyed if _attempt_key(check)[0] == 1]
+    else:
+        pool = keyed
+    best = max(_attempt_key(check) for check in pool)
+    return [check for check in checks if _attempt_key(check) == best]
+
+
+def _keep_latest_attempts(kept: list[dict]) -> list[dict]:
+    groups: dict[tuple, list[dict]] = {}
+    for check in kept:
+        if check.get("event") != "pull_request":
+            continue
+        groups.setdefault((check.get("run_id"), check.get("name")), []).append(check)
+    survivors = {id(check) for group in groups.values()
+                 for check in _latest_attempts(group)}
+    return [check for check in kept
+            if check.get("event") != "pull_request" or id(check) in survivors]
+
+
 def _kept_checks(snapshot: dict, head_sha: object) -> tuple[list[dict], list[str]]:
     by_suite, by_id = _run_indexes(snapshot.get("workflow_runs") or [])
     kept: list[dict] = []
@@ -161,7 +246,7 @@ def _kept_checks(snapshot: dict, head_sha: object) -> tuple[list[dict], list[str
             continue
         if run.get("event") == "pull_request":
             kept.append(dict(check, event="pull_request", run_id=run.get("id")))
-    return kept, warnings
+    return _keep_latest_attempts(kept), warnings
 
 
 def _gating_pr_runs(snapshot: dict, head_sha: object) -> list[dict]:
@@ -185,7 +270,7 @@ def _run_has_checks(run: dict, covered_suites: set, covered_runs: set) -> bool:
 
 def _bad_run_warning(run: dict) -> str | None:
     conclusion = run.get("conclusion")
-    if conclusion in FAIL_CONCLUSIONS:
+    if conclusion != "success":
         return (f"pull_request run {run.get('path')} concluded {conclusion} "
                 f"with no check runs on head; failing (c)")
     return None
@@ -193,21 +278,21 @@ def _bad_run_warning(run: dict) -> str | None:
 
 def _bare_run_status(run: dict) -> tuple[str | None, str | None]:
     """A completed pull_request run with no kept check run still gates (c):
-    fail conclusions (incl. timed_out/action_required/startup_failure) fail."""
+    only a success conclusion passes; every other value fails."""
     warning = _bad_run_warning(run)
     return ("fail", warning) if warning is not None else (None, None)
 
 
 def _covered_run_status(run: dict) -> tuple[str | None, str | None]:
-    """With kept checks, failure/cancelled/skipped runs let the checks decide;
-    timed_out/action_required/startup_failure runs still fail (c)."""
+    """With kept checks, only a skipped run lets the checks decide; failure,
+    cancelled, abnormal, and any other non-success conclusion fails (c)."""
     conclusion = run.get("conclusion")
-    if conclusion not in FAIL_CONCLUSIONS:
+    if conclusion == "success":
         return None, None
     warning = (f"pull_request run {run.get('path')} concluded {conclusion}; ")
-    if conclusion in ABNORMAL_CONCLUSIONS:
-        return "fail", warning + "failing (c)"
-    return None, warning + "its kept checks decide (c)"
+    if conclusion == "skipped":
+        return None, warning + "its kept checks decide (c)"
+    return "fail", warning + "failing (c)"
 
 
 def _run_level_status(snapshot: dict, head_sha: object,
@@ -233,18 +318,26 @@ def _check_status(check: dict) -> tuple[str, str | None]:
     conclusion = check.get("conclusion")
     if check.get("status") != "completed":
         return "pending", None
-    if conclusion in FAIL_CONCLUSIONS:
+    if conclusion != "success":
         return "fail", f"check {check.get('name')!r} concluded {conclusion}"
     return "pass", None
 
 
-def _checks_gate(kept: list[dict], unjoinable: list[str],
-                 run_statuses: list[str]) -> str:
+def _checks_report(snapshot: dict, head_sha: object) -> tuple[str, list[dict], list[str]]:
+    kept, unjoinable = _kept_checks(snapshot, head_sha)
+    gating_runs = _gating_pr_runs(snapshot, head_sha)
+    run_statuses, warnings = _run_level_status(snapshot, head_sha, kept)
+    warnings = unjoinable + warnings
     statuses = [_check_status(check)[0] for check in kept]
+    warnings.extend(warning for check in kept
+                    if (warning := _check_status(check)[1]) is not None)
     statuses.extend(run_statuses)
     if unjoinable:
         statuses.append("fail")
-    return max(statuses, key=RESULT_RANK.get, default="pass")
+    if not gating_runs and not kept:
+        return "pending", kept, warnings + [
+            "no pull_request run or check on head; (c) pending"]
+    return max(statuses, key=RESULT_RANK.get, default="pass"), kept, warnings
 
 
 def _pull_request_paths(snapshot: dict, head_sha: object) -> set:
@@ -280,23 +373,35 @@ def _verdict_summary(verdict: rp.Verdict | None) -> dict | None:
             "cap": verdict.cap, "model": verdict.model}
 
 
+def _self_patch_warning(snapshot: dict) -> str | None:
+    """A pull_request report runs the PR head copy of the checker, so a PR
+    that edits the checker cannot vouch for itself. Advisory by nature: a
+    changed checker can remove this guard itself."""
+    if snapshot.get("checker_source") == "default_branch":
+        return None
+    changed = set(snapshot.get("changed_files") or [])
+    hits = [path for path in SELF_PATCH_FILES if path in changed]
+    if not hits:
+        return None
+    return ("PR changes the checker itself: " + ", ".join(hits)
+            + "; the pull_request report runs the PR head copy")
+
+
 def evaluate(snapshot: dict, policy: dict | None = None) -> dict:
     policy = policy if policy is not None else rp.load_policy()
     head_sha = snapshot.get("head_sha")
     comment = latest_verdict_comment(snapshot.get("comments") or [])
-    body = comment.get("body", "") if comment is not None else ""
-    verdict = rp.parse_verdict(body) if comment is not None else None
-    lint_errors = rp.lint_verdict(policy, body) if verdict is not None else []
-    a_status, a_errors = _sha_gate(verdict, lint_errors, head_sha)
+    a_status, a_errors, verdict = _verdict_gate(comment, policy, head_sha)
     b_status, b_errors = _independence_gate(comment, policy)
-    kept, unjoinable = _kept_checks(snapshot, head_sha)
-    run_statuses, run_warnings = _run_level_status(snapshot, head_sha, kept)
-    c_status = _checks_gate(kept, unjoinable, run_statuses)
-    warnings = unjoinable + run_warnings
-    warnings.extend(warning for check in kept
-                    if (warning := _check_status(check)[1]) is not None)
+    c_status, kept, warnings = _checks_report(snapshot, head_sha)
+    self_patch = _self_patch_warning(snapshot)
+    if self_patch is not None:
+        warnings.append(self_patch)
     skips = _path_filter_skips(snapshot, head_sha)
-    result = max((a_status, b_status, c_status), key=RESULT_RANK.get)
+    statuses = [a_status, b_status, c_status]
+    if self_patch is not None:
+        statuses.append("fail")
+    result = max(statuses, key=RESULT_RANK.get)
     return {
         "repo": snapshot.get("repo"),
         "pr": snapshot.get("pr"),

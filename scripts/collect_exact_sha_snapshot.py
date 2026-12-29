@@ -5,8 +5,9 @@ Uses `gh api` GET with pagination, joins check runs to workflow runs, and
 parses pull_request path filters from workflow YAML with a small line parser
 (no PyYAML). --sanitize strips comment text down to the verdict first line
 and the first independence lines so the snapshot carries no extra prose.
-Without --pr, PRs come from the workflow_run event payload (GITHUB_EVENT_PATH);
-%d in --out is replaced by the PR number so several PRs never overwrite one file.
+Without --pr, PRs come from the workflow_run event payload (GITHUB_EVENT_PATH).
+The PR-number placeholder in --out is replaced by the PR number so several
+PRs never overwrite one file.
 Exit codes: 0 collected, 1 collection failed, 2 writing the output failed.
 The CI wrapper treats every non-zero exit as a warning, never a failed job.
 """
@@ -25,6 +26,8 @@ from urllib.parse import quote
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+from scripts import review_policy as rp  # noqa: E402
 
 INDEP_LABELS = ("Implementer-Model:", "Implementer-Session:", "Review-Session:")
 FLOW_LIST_RE = re.compile(r"^\[(.*)\]$")
@@ -84,6 +87,23 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
+def _quote_state(char: str, quote: str | None) -> str | None:
+    if quote is not None:
+        return None if char == quote else quote
+    return char if char in ("'", '"') else None
+
+
+def _strip_inline_comment(line: str) -> str:
+    """A '#' starts a comment only outside quotes and only at the line start
+    or after whitespace."""
+    quote: str | None = None
+    for i, char in enumerate(line):
+        if char == "#" and quote is None and (i == 0 or line[i - 1].isspace()):
+            return line[:i].rstrip()
+        quote = _quote_state(char, quote)
+    return line
+
+
 def _list_after_key(lines: list[str], start: int, key_indent: int) -> tuple[list[str], int]:
     """Block or flow list items under a `paths:`/`paths-ignore:` key line."""
     inline = lines[start].split(":", 1)[1].strip()
@@ -130,6 +150,7 @@ def _on_section_filters(lines: list[str], start: int) -> dict:
     if inline.startswith("["):
         return {"paths": [], "paths_ignore": []}
     i = start + 1
+    pr_indent = None
     while i < len(lines):
         stripped = lines[i].strip()
         if not stripped or stripped.startswith("#"):
@@ -138,16 +159,19 @@ def _on_section_filters(lines: list[str], start: int) -> dict:
         indent = _indent(lines[i])
         if indent <= on_indent:
             break
+        if pr_indent is None:
+            pr_indent = indent
         key = stripped.split(":", 1)[0].strip()
-        if key == "pull_request" and indent == on_indent + 2:
+        if key == "pull_request" and indent == pr_indent:
             return _pull_request_filters(lines, i, indent)
         i += 1
     return {"paths": [], "paths_ignore": []}
 
 
 def parse_path_filters(text: str) -> dict:
-    """pull_request paths / paths-ignore from a workflow YAML, stdlib only."""
-    lines = text.splitlines()
+    """pull_request paths / paths-ignore from a workflow YAML, stdlib only.
+    Inline comments are stripped outside quotes before parsing."""
+    lines = [_strip_inline_comment(line) for line in text.splitlines()]
     for i, line in enumerate(lines):
         stripped = line.strip()
         if stripped in ("on:", "'on':", '"on":') and _indent(line) == 0:
@@ -171,7 +195,12 @@ def sanitize_comment(comment: dict) -> dict:
                     kept.append(line)
                     seen.add(label)
     return {"id": comment.get("id"), "created_at": comment.get("created_at"),
-            "body": "\n".join(kept)}
+            "body": "\n".join(kept), "author": _comment_author(comment)}
+
+
+def _comment_author(comment: dict) -> dict | None:
+    login = rp._comment_login({"author": comment.get("user")})
+    return {"login": login} if login is not None else None
 
 
 def _comment_rows(raw_comments: list[dict], sanitize: bool) -> list[dict]:
@@ -182,7 +211,8 @@ def _comment_rows(raw_comments: list[dict], sanitize: bool) -> list[dict]:
         else:
             rows.append({"id": comment.get("id"),
                          "created_at": comment.get("created_at"),
-                         "body": comment.get("body", "")})
+                         "body": comment.get("body", ""),
+                         "author": _comment_author(comment)})
     return rows
 
 
@@ -191,10 +221,12 @@ def _check_run_rows(raw_checks: list[dict]) -> list[dict]:
     for check in raw_checks:
         app = check.get("app") or {}
         rows.append({
+            "id": check.get("id"),
             "name": check.get("name"),
             "head_sha": check.get("head_sha"),
             "status": check.get("status"),
             "conclusion": check.get("conclusion"),
+            "started_at": check.get("started_at"),
             "app_slug": app.get("slug"),
             "check_suite_id": (check.get("check_suite") or {}).get("id"),
             "details_url": check.get("details_url"),
@@ -212,6 +244,7 @@ def _workflow_run_rows(raw_runs: list[dict]) -> list[dict]:
             "event": run.get("event"),
             "head_sha": run.get("head_sha"),
             "created_at": run.get("created_at"),
+            "run_attempt": run.get("run_attempt"),
             "status": run.get("status"),
             "conclusion": run.get("conclusion"),
         })
@@ -257,6 +290,23 @@ def _path_filter_rows(repo: str, raw_runs: list[dict], ref: str, runner) -> list
     return rows
 
 
+def _checker_source() -> str:
+    """issue_comment and workflow_run reports run the default-branch checker;
+    pull_request reports run the PR head copy."""
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    return "default_branch" if event in ("issue_comment", "workflow_run") else "pr_head"
+
+
+def _changed_file_rows(raw_files: list[dict]) -> list[str]:
+    names: list[str] = []
+    for row in raw_files:
+        for key in ("filename", "previous_filename"):
+            name = row.get(key)
+            if name is not None and name not in names:
+                names.append(name)
+    return names
+
+
 def collect_snapshot(repo: str, pr: int, sanitize: bool = False, runner=_run_gh) -> dict:
     pr_payload = runner(["gh", "api", "--method", "GET", f"repos/{repo}/pulls/{pr}"])
     if not isinstance(pr_payload, dict):
@@ -264,20 +314,21 @@ def collect_snapshot(repo: str, pr: int, sanitize: bool = False, runner=_run_gh)
     head_sha = pr_payload["head"]["sha"]
     base_ref = pr_payload["base"]["ref"]
     raw_comments = gh_api_paginate(f"repos/{repo}/issues/{pr}/comments", runner=runner)
-    raw_checks = gh_api_paginate(f"repos/{repo}/commits/{head_sha}/check-runs?filter=all",
-                                 key="check_runs", runner=runner)
     raw_runs = gh_api_paginate(f"repos/{repo}/actions/runs?head_sha={head_sha}",
                                key="workflow_runs", runner=runner)
+    raw_checks = gh_api_paginate(f"repos/{repo}/commits/{head_sha}/check-runs?filter=all",
+                                 key="check_runs", runner=runner)
     raw_files = gh_api_paginate(f"repos/{repo}/pulls/{pr}/files", runner=runner)
     return {
         "repo": repo,
         "pr": pr,
         "head_sha": head_sha,
         "base_ref": base_ref,
+        "checker_source": _checker_source(),
         "comments": _comment_rows(raw_comments, sanitize),
         "check_runs": _check_run_rows(raw_checks),
         "workflow_runs": _workflow_run_rows(raw_runs),
-        "changed_files": [f.get("filename") for f in raw_files],
+        "changed_files": _changed_file_rows(raw_files),
         "path_filters": _path_filter_rows(repo, raw_runs, head_sha, runner),
     }
 
@@ -294,21 +345,23 @@ def _pr_numbers(rows: object) -> list[int]:
 def resolve_workflow_run_prs(payload: object, repo: str, runner=_run_gh) -> list[int]:
     """PR numbers for a workflow_run event payload. Reads
     payload["pull_requests"] first; when empty (fork PRs), falls back to open
-    PRs at head_repository owner (or the repo owner) and head_branch via the
-    read-only API."""
+    PRs at the head_repository owner and head_branch via the read-only API.
+    A deleted fork leaves no owner; without one there is no lookup."""
     data = payload if isinstance(payload, dict) else {}
     numbers = _pr_numbers(data.get("pull_requests"))
     if numbers:
         return numbers
-    return _open_pr_numbers(repo, data.get("head_branch"),
-                            _head_owner(data, repo), runner)
+    owner = _head_owner(data)
+    if owner is None:
+        return []
+    return _open_pr_numbers(repo, data.get("head_branch"), owner, runner)
 
 
-def _head_owner(data: dict, repo: str) -> str:
+def _head_owner(data: dict) -> str | None:
     head_repo = data.get("head_repository")
     owner_obj = head_repo.get("owner") if isinstance(head_repo, dict) else None
     owner = owner_obj.get("login") if isinstance(owner_obj, dict) else None
-    return owner if isinstance(owner, str) and owner else repo.split("/", 1)[0]
+    return owner if isinstance(owner, str) and owner else None
 
 
 def _open_pr_numbers(repo: str, head_branch: object, owner: str, runner) -> list[int]:
@@ -372,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="PR number; without it, resolve PRs from the "
                              "workflow_run event payload in GITHUB_EVENT_PATH")
     parser.add_argument("--out", required=True, type=Path,
-                        help="output path; %d is replaced by the PR number")
+                        help="output path; %%d is replaced by the PR number")
     parser.add_argument("--sanitize", action="store_true",
                         help="keep only verdict first lines and independence lines")
     args = parser.parse_args(argv)

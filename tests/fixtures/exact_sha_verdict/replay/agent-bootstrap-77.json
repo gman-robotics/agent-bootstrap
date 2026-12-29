@@ -3,11 +3,13 @@
   "pr": 77,
   "head_sha": "5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59",
   "base_ref": "main",
+  "checker_source": "default_branch",
   "comments": [
     {
       "id": 8109146899,
       "created_at": "2026-12-27T01:54:34Z",
-      "body": "Verdict: APPROVE @5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59 (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: dec7eca7-bde3-4fee-a232-e0fa14695b92, 821357c4-ebb8-40b6-abb5-6f5665cab0e9, 06a2bbdb-7700-411f-839e-3c844cb58ef9\nReview-Session: d17853f7-a043-4fef-bb9c-add51d5a590d"
+      "body": "Verdict: APPROVE @5a2e1a684f237cf6cbacee2376e2c2bc19f7ca59 (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: dec7eca7-bde3-4fee-a232-e0fa14695b92, 821357c4-ebb8-40b6-abb5-6f5665cab0e9, 06a2bbdb-7700-411f-839e-3c844cb58ef9\nReview-Session: d17853f7-a043-4fef-bb9c-add51d5a590d",
+      "author": {"login": "ThomasGinter"}
     }
   ],
   "check_runs": [

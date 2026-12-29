@@ -7,12 +7,14 @@
     {
       "id": 8109083686,
       "created_at": "2026-12-27T01:50:55Z",
-      "body": "Verdict: APPROVE @68e43e3ff44e740962c34159cda76226743db267 (round 2/2, grok-4.7)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 3d74dc12-7646-4e73-b9ff-cd94cecc197c\nReview-Session: f38eef05-913f-4b43-92c3-538439303981"
+      "body": "Verdict: APPROVE @68e43e3ff44e740962c34159cda76226743db267 (round 2/2, grok-4.7)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 3d74dc12-7646-4e73-b9ff-cd94cecc197c\nReview-Session: f38eef05-913f-4b43-92c3-538439303981",
+      "author": {"login": "ThomasGinter"}
     },
     {
       "id": 8109197860,
       "created_at": "2026-12-27T01:57:32Z",
-      "body": "Verdict: APPROVE @d285a41e4d61997976d8978ad84fae459542141f (round 3/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 04d8c6d2-8f93-45f9-892b-3e578b167555\nReview-Session: c823f045-393b-4348-920d-688ab94473e9"
+      "body": "Verdict: APPROVE @d285a41e4d61997976d8978ad84fae459542141f (round 3/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: 04d8c6d2-8f93-45f9-892b-3e578b167555\nReview-Session: c823f045-393b-4348-920d-688ab94473e9",
+      "author": {"login": "ThomasGinter"}
     }
   ],
   "check_runs": [

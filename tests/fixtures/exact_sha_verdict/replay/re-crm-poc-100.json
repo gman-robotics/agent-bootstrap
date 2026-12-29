@@ -7,7 +7,8 @@
     {
       "id": 8108769726,
       "created_at": "2026-12-27T01:33:58Z",
-      "body": "Verdict: APPROVE @7595eb1e5dcf5d8d6c402c491ca19021978a3880 (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: e09bcafa-b1c5-4a04-9c29-a7f0fff1d1fd\nReview-Session: 1beff946-292a-4aa5-936f-103fffbcd247"
+      "body": "Verdict: APPROVE @7595eb1e5dcf5d8d6c402c491ca19021978a3880 (round 1/2, grok-4.7 high)\nImplementer-Model: qwen/qwen4-max\nImplementer-Session: e09bcafa-b1c5-4a04-9c29-a7f0fff1d1fd\nReview-Session: 1beff946-292a-4aa5-936f-103fffbcd247",
+      "author": {"login": "ThomasGinter"}
     }
   ],
   "check_runs": [
