@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-10-26T15:21:10.452056+00:00",
+  "captured_at": "2026-12-29T23:17:36.959393+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/lfg/SKILL.md (compound-loop borrow).",
@@ -29,12 +29,16 @@
       "blast-radius",
       "report results on the PR **`Gates:`** line",
       "not a review round",
-      "never in a cloud agent"
+      "never in a cloud agent",
+      "reviewer confirms **`ub-gates`** at head SHA only",
+      "header order + pstack principles section",
+      "docs/shared/ub-mode-practice.md",
+      "Implementer pre-PR dev flow (steps 3.4\u20133.5)"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "76121070682c9b0973c10133cfd6ccfa372f2a916cf3946aa0d851ff048d56ba",
+  "skill_sha256": "477002cecf93f09f0e5019f0949bb5dae55ed20883b12843766949e2f9a9511f",
   "stderr_tail": "",
   "stdout_tail": "OK: lfg\n",
   "verdict": "pass"

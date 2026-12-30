@@ -1,0 +1,34 @@
+{
+  "name": "skill-structure-check",
+  "description": "Structure and rule-text check for skills/adversarial-review/SKILL.md, pinning the post-APPROVE re-stamp rule.",
+  "input": {
+    "command": [
+      "python3",
+      "-c",
+      "import re, sys\nfrom pathlib import Path\nname, phrases = sys.argv[1], sys.argv[2:]\ntext = Path(\"skills/%s/SKILL.md\" % name).read_text(encoding=\"utf-8\")\nm = re.match(r\"---\\n(.*?)\\n---\\n\", text, re.S)\nassert m, \"missing frontmatter\"\nfm = m.group(1)\nassert re.search(r\"^name: %s$\" % re.escape(name), fm, re.M), \"frontmatter name must be \" + name\nassert re.search(r'^description: \".+\"$', fm, re.M), \"description must be one quoted line\"\nassert re.search(r\"^version: \\d+\\.\\d+\\.\\d+$\", fm, re.M), \"version missing\"\nfor marker in (\"**Purpose**\", \"**Trigger**\", \"Last updated: \"):\n    assert marker in text, \"missing \" + marker\nassert not re.search(r\"[\\w.+-]+@[\\w-]+\\.[\\w.]+|\\+\\d[\\d ().-]{8,}\\d|\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\", text), \"email or phone found\"\nfor p in phrases:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: \" + name)",
+      "adversarial-review",
+      "Verdicts are **APPROVE** or **REVISE** only.",
+      "Rounds are counted per `<tracker>` ticket, not per PR.",
+      "python3 scripts/review_policy.py format-verdict",
+      "## Post-APPROVE re-stamp",
+      "A post-APPROVE re-stamp is its own autonomy **Tier 1** round",
+      "does **not** count as `cap+1`",
+      "Round 2 (base cap = 2) was `APPROVE`",
+      "fixes a failing CI check with a small diff and no logic change",
+      "exact head SHA, reviewed diff range, independence labels, and the locked close-out phrase",
+      "stop and escalate to `<coordinator>`",
+      "`<auditor>` monitors re-stamp diff size, files touched, and 7-day reverts",
+      "existing `check-round` output still governs mechanically",
+      "docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule",
+      "open a T1 ticket",
+      "Fail-turn patches only"
+    ],
+    "cwd": "."
+  },
+  "expected": {
+    "exit_code": 0,
+    "stdout_contains": [
+      "OK: adversarial-review"
+    ]
+  }
+}

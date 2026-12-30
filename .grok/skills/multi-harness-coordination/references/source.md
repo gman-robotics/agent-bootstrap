@@ -143,6 +143,8 @@ Review the **full branch delta**, not just the latest commit. Intermediate commi
 
 **Iteration limit:** Continue until Planner returns `APPROVE`, or until the review cap in `docs/shared/review-autonomy-policy.md` is reached (then escalate to the user).
 
+**Post-APPROVE re-stamp:** This skill defers to `docs/shared/review-autonomy-policy.md#post-approve-re-stamp` and does not restate or override it.
+
 For review semantics, align with `expert-pr-review.md` (read-only on the branch) and `write-tests.md` for fix batches.
 
 ---

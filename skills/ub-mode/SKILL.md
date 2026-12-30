@@ -1,7 +1,7 @@
 ---
 name: ub-mode
 description: "Use when writing or changing code under the reduced Make it Work, Make it Right, and Practice loop (/ub-mode). Dryer, crapper, and mutator block by default (scripts/run_ub_gates_ci.sh, UB_GATES_ADVISORY=0). Advisory mode is only run_ub_gates_report.sh or UB_GATES_ADVISORY=1. Cite pstack-principles by name only; definitions live in skills/pstack-principles/SKILL.md."
-version: 1.0.5
+version: 1.0.6
 ---
 
 # ub-mode — Make it Work, Make it Right, Practice
@@ -98,10 +98,10 @@ Language matrix and commands: `references/gates-by-language.md`. Supported langu
 **Gate block (run after tests pass, before the PR; blocking on changed scope)**
 
 1. `crapper --threshold 10` on the merge-base file list. Blocking findings are changed functions with CRAP > 10. Report them from `.metrics/crap.edn`.
-2. **dryer (GMA-411):** `rm -f .metrics/dry.edn` then `dryer --threshold 0.8` on that list. Blocking findings are candidates ≥ 0.8 that touch changed lines (dryer exit `0` still needs the fresh `.metrics/dry.edn` read).
+2. **dryer:** `rm -f .metrics/dry.edn` then `dryer --threshold 0.8` on that list. Blocking findings are candidates ≥ 0.8 that touch changed lines (dryer exit `0` still needs the fresh `.metrics/dry.edn` read).
 3. `mutator` on changed lines. Budget is 20 minutes per PR. A timeout is reported (it leads the summary) and does not block. Exit `3` means **survivors** and blocks. A skip in blocking mode is `skipped_mutator` and fails.
 
-Prefer `bash scripts/ub_gates_container.sh` so the three tools run inside a throwaway container. Fix blocking findings on changed code, or escalate them to the CoS. Findings and debt in untouched old functions do not block.
+Prefer `bash scripts/ub_gates_container.sh` so the three tools run inside a throwaway container. Fix blocking findings on changed code, or escalate them to the `<coordinator>`. Findings and debt in untouched old functions do not block.
 
 Record real results on the PR **`Gates:`** line (see `docs/shared/ub-mode-practice.md`). The reviewer reads **`ub-gates`** at head SHA only. A red or missing **`ub-gates`** check is a gate miss (hand back, not a review round).
 
@@ -136,4 +136,4 @@ Push only when the parent workflow allows (hub global rules).
 
 Adapted from [unclebob/ub-mode](https://github.com/unclebob/ub-mode). Gate tools are external repositories (see `NOTICE.md`). Hub doc: `docs/shared/ub-mode-practice.md`.
 
-*Last updated: 2026-10-30 | Hub version: 0.14.0*
+*Last updated: 2026-12-29 | Hub version: 0.14.0*

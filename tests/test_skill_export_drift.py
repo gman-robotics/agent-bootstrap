@@ -580,5 +580,27 @@ class SkillExportDriftInProcessRepoTests(unittest.TestCase):
         self.assertIn("skill export check: OK", result.stdout)
 
 
+class SyncedSkillExportCoverageTests(unittest.TestCase):
+    def test_every_synced_skill_has_config_and_committed_copy_covered_by_check(self) -> None:
+        from scripts.check_skill_sanitization import SYNCED_SKILLS
+
+        expected = sorted(set(SYNCED_SKILLS) - {"agent-bootstrap"})
+        self.assertEqual(len(expected), 30)
+        missing_configs = sorted(set(expected) - set(ecs.SKILL_CONFIGS))
+        self.assertEqual(missing_configs, [], f"missing SkillConfig entries: {missing_configs}")
+        missing_copies = []
+        for name in expected:
+            for rel in ("SKILL.md", "references/source.md"):
+                if not (REPO_ROOT / ".grok" / "skills" / name / rel).is_file():
+                    missing_copies.append(f".grok/skills/{name}/{rel}")
+        self.assertEqual(missing_copies, [], f"missing committed copies: {missing_copies}")
+        old_cwd = Path.cwd()
+        os.chdir(REPO_ROOT)
+        self.addCleanup(os.chdir, old_cwd)
+        result = run_main("--check", "--output-dir", str(REPO_ROOT / ".grok" / "skills"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "skill export check: OK (1 copies)\n")
+
+
 if __name__ == "__main__":
     unittest.main()

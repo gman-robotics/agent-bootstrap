@@ -19,7 +19,11 @@
       "blast-radius",
       "report results on the PR **`Gates:`** line",
       "not a review round",
-      "never in a cloud agent"
+      "never in a cloud agent",
+      "reviewer confirms **`ub-gates`** at head SHA only",
+      "header order + pstack principles section",
+      "docs/shared/ub-mode-practice.md",
+      "Implementer pre-PR dev flow (steps 3.4–3.5)"
     ],
     "cwd": "."
   },

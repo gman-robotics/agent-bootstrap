@@ -351,15 +351,33 @@ Skills are in `/skills/`. Read `skills/INDEX.md` at session start for the full c
 | `skills/unslop/SKILL.md` | Cut AI tells from prose | Pattern scan, rewrite, self-audit |
 | `skills/ub-mode/SKILL.md` | `/ub-mode`, ub mode, gate report on supported code | Make it Work / Right / Practice; `scripts/run_ub_gates_ci.sh` defaults to blocking (`UB_GATES_ADVISORY=0`); the report wrapper stays advisory; a blocking mutator skip is `skipped_mutator`, not `ran_clean` |
 | `skills/why/SKILL.md` | Why is X shaped this way (rationale) | Git anchor, MCP investigators, confidence-tier synthesis |
-| `skills/project-carry-through/SKILL.md` | A project or plan is agreed; ask-or-continue decision | Carry agreed projects to completion; ask Tom only for a new decision or manual action |
-| `skills/blocker-walkthrough/SKILL.md` | "Walk me through the blockers"; "actions-decisions"; open decisions; a Morgan decision batch | Screen by autonomy tier, ask one decision card at a time, log each answer, then list Tom's manual actions |
-| `skills/asd-ste100-writing/SKILL.md` | Any reply, report, ticket, or document for Tom or project documents | Write in ASD-STE100 Simplified Technical English |
+| `skills/project-carry-through/SKILL.md` | A project or plan is agreed; ask-or-continue decision | Carry agreed projects to completion; ask the owner only for a new decision or manual action |
+| `skills/blocker-walkthrough/SKILL.md` | "Walk me through the blockers"; "actions-decisions"; open decisions; a coordinator decision batch | Screen by autonomy tier, ask one decision card at a time, log each answer, then list the owner's manual actions |
+| `skills/asd-ste100-writing/SKILL.md` | Any reply, report, ticket, or document for the owner or project documents | Write in ASD-STE100 Simplified Technical English |
 | `skills/compound/SKILL.md` | Capture a non-obvious verified lesson | One note in `docs/solutions/`; skip routine fixes |
 | `skills/compound-refresh/SKILL.md` | Refresh the solutions corpus | Keep / Update / Consolidate / Replace / Delete; no autofix delete |
 | `skills/ideate/SKILL.md` | Direction not chosen | Six frames, tagged basis, adversarial cut, ranked artifact |
 | `skills/strategy/SKILL.md` | Create or update STRATEGY.md | Product anchor; does not replace the memory bank |
 | `skills/lfg/SKILL.md` | Run the loop hands-off | Compose existing skills through PR and CI; do not merge unless granted |
 | `skills/training-phase-selection/SKILL.md` | Choosing the next training phase or program family | Choose the priority first; then pick a sustainable program family |
+| `skills/adversarial-review/SKILL.md` | A new plan before implementation, a non-trivial design fork, or a non-trivial PR before merge recommendation | Cross-model-family challenge; APPROVE/REVISE verdicts under the review autonomy policy; REPEAT closes only with a mechanical check |
+| `skills/bot-auditor-getting-started/SKILL.md` | First conversation of a newly imported bot-auditor bot | Interview, save memories, create nightly audit + weekly health routines |
+| `skills/cos-getting-started/SKILL.md` | First conversation of a newly imported coordinator bot | Interview, memories, routines, and team routing; owner-chosen batch/merge times |
+| `skills/design-critic/SKILL.md` | Reviewing UI, a screenshot, a mock, or a generated page | Screenshot-only critique; studio-bar score, user-cost fix lists; never implements |
+| `skills/karpathy-wiki-ingest/SKILL.md` | Adding a URL, PDF, transcript, or text into the LLM wiki | Immutable raw save, then synthesis; land via the policy-gated PR rule |
+| `skills/karpathy-wiki-lint-and-sync/SKILL.md` | After wiki edits or on a hygiene pass | Lint + autofix, wikilink/index repair, gated landing |
+| `skills/karpathy-wiki-session-start/SKILL.md` | Start of any LLM wiki task | Read contract/schema/index/log; ingest-only vs act decision |
+| `skills/ops-trace-audit/SKILL.md` | Ground-truth sweep on cadence or an ad-hoc wake | Scatter/gather/deepen claim scoring; misses reported to the coordinator only |
+| `skills/pm-getting-started/SKILL.md` | First conversation of a newly imported project manager bot | Interview, memories, status routines; sole tracker writer |
+| `skills/pm-workflow/SKILL.md` | Merge, deploy, ticket, blocker, or scope change on a tracked project | Single-writer tracker; same-turn closeout/decision handoffs; nightly audit |
+| `skills/powerbuilding-wod-ops/SKILL.md` | Wiring or repairing a powerbuilding program stack | Parse contract, overlay state machine, sync watcher, log corrections |
+| `skills/powerbuilding-wod-session/SKILL.md` | Live workout session against a powerbuilding program tree | Cards, set logging, undo/correct, close-out; illness hard stop |
+| `skills/research-wiki-ingest/SKILL.md` | A research pass just finished | Land findings in the wiki the same day via the gated PR rule |
+| `skills/route-choice/SKILL.md` | Coordinator routes work or places a status/decision/blocker | Judgment-based routing; nothing scores, gates, delays, or blocks handoffs |
+| `skills/ui-constraints/SKILL.md` | Designing or reviewing interface work | Coherence defaults, auth/connect screen rules, anti-slop list; does not implement |
+| `skills/visual-reference-board/SKILL.md` | A public page looks generic, or before a restyle | Six live style sources, one-page visual system, lock before implementing |
+| `skills/workout-coach-product-principles/SKILL.md` | Designing a workout companion surface or tools-vs-model split | Tools own counters; overlays first-class; human-accepted reprogramming |
+| `skills/writing-revision/SKILL.md` | Drafting or revising prose in any format | Structure-first revision preserving facts and voice; Orwell pass; technical extension |
 
 See `/skills/` directory for full definitions. New skills should follow the style of the examples in this hub (clear steps, warnings, examples, code blocks).
 

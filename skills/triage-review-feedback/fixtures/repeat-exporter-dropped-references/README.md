@@ -6,7 +6,7 @@ file under `references/` that was not the generated `source.md` — e.g. a hand-
 `grill-with-docs/references/adr-format.md` — was silently deleted and never regenerated.
 
 **Class history (this is what made it REPEAT, not NEW, on its second and third sighting)**:
-- Called **NEW**: 2026-08-22, swarm-forge session (`memory-bank/progress.md`, "Housekeeping" bullet)
+- Called **NEW**: 2026-08-22, parallel-worker session (`memory-bank/progress.md`, "Housekeeping" bullet)
   — noted as a "pre-existing exporter gap", closed by hand-restoring the two files. No mechanical
   check added.
 - Called **REPEAT**: 2026-08-22, PR #9 revision pass 1 (`memory-bank/progress.md`) — same class,

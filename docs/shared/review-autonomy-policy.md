@@ -162,6 +162,32 @@ only.
 - The fixture that must fail before the fix.
 - The repo.
 
+## Post-APPROVE re-stamp
+
+This section is the canonical rule. `skills/adversarial-review/SKILL.md` and
+`skills/plan-code-review-workflow/SKILL.md` link here and may restate it
+verbatim; this section wins if a restated copy drifts, and neither skill may
+override it. `<implementer-agent>`, `<reviewer-agent>`, `<coordinator>`, and
+`<auditor>` are the generic roles from the hub placeholder vocabulary.
+
+1. A post-APPROVE re-stamp is its own autonomy **Tier 1** round for
+   `<implementer-agent>` or `<reviewer-agent>` and does **not** count as
+   `cap+1`.
+2. It applies only when Round 2 (base cap = 2) was `APPROVE` and the only
+   later change fixes a failing CI check with a small diff and no logic
+   change.
+3. The re-review must check that diff at the exact head SHA and record it in
+   the verdict comment: exact head SHA, reviewed diff range, independence
+   labels, and the locked close-out phrase. Merge approval authority does not
+   change. If the re-review returns `REVISE`, or a second re-stamp is needed,
+   stop and escalate to `<coordinator>`.
+4. `<auditor>` monitors re-stamp diff size, files touched, and 7-day reverts.
+
+**Pending code support:** `scripts/review_policy.py` (`check-round`) and
+`scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp
+action. Until that code support lands, existing `check-round` output still
+governs mechanically.
+
 ## Autonomy tiers
 
 Each action name in the JSON maps to one approver:

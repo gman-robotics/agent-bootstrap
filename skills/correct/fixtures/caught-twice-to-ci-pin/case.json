@@ -1,0 +1,23 @@
+{
+  "name": "caught-twice-to-ci-pin",
+  "description": "Runs scripts/validate_pstack_skill.py correct, then pins the sanitized caught-twice-to-CI rule text in skills/correct/SKILL.md: the lane owner asks the pm-agent for a T1 ticket, and the item stays open until the mechanical check is on main. Both checks run in one command; a validator failure fails the fixture.",
+  "input": {
+    "command": [
+      "python3",
+      "-c",
+      "import subprocess, sys\nfrom pathlib import Path\nresult = subprocess.run([sys.executable, \"scripts/validate_pstack_skill.py\", \"correct\"])\nassert result.returncode == 0, \"validate_pstack_skill.py correct failed\"\ntext = Path(\"skills/correct/SKILL.md\").read_text(encoding=\"utf-8\")\nfor p in sys.argv[1:]:\n    assert p in text, \"rule text missing: \" + p\nprint(\"OK: correct caught-twice-to-ci pin\")",
+      "When a cold review catches the same mistake class twice, the caught-twice-to-CI rule applies",
+      "the `<implementer-agent>` lane owner asks the `<pm-agent>` to open a T1 ticket for the mechanical check",
+      "docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule",
+      "the item stays open until the check is on main (caught-twice-to-CI rule)"
+    ],
+    "cwd": "."
+  },
+  "expected": {
+    "exit_code": 0,
+    "stdout_contains": [
+      "OK: correct",
+      "OK: correct caught-twice-to-ci pin"
+    ]
+  }
+}

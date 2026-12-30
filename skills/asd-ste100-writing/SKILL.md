@@ -1,7 +1,7 @@
 ---
 name: asd-ste100-writing
-description: "Use this for all replies, reports, tickets and documentation written for Tom or for project documents. Standing rule: write in ASD-STE100 Simplified Technical English, except where specific technical terms are necessary."
-version: 1.0.0
+description: "Use this for all replies, reports, tickets and documentation written for the owner or for project documents. Standing rule: write in ASD-STE100 Simplified Technical English, except where specific technical terms are necessary."
+version: 1.0.1
 ---
 
 # asd-ste100-writing — ASD-STE100 writing rule
@@ -10,7 +10,7 @@ version: 1.0.0
 All responses and documentation use ASD-STE100 (Simplified Technical English). Exception: use the exact technical term when no simple word is correct (for example: migration, RLS, Terraform, SHA, kill switch, webhook). Name each technical term the same way every time.
 
 **Trigger**
-You write a reply, report, ticket, or documentation for Tom or for project documents.
+You write a reply, report, ticket, or documentation for the `<owner>` or for project documents.
 
 **Do not use for**
 - Choosing a document type or layout → `technical-writing`
@@ -42,6 +42,6 @@ You write a reply, report, ticket, or documentation for Tom or for project docum
 1. Is each sentence short and in the active voice?
 2. Did you use one term for each thing?
 3. Is each technical term necessary?
-4. Can Tom read it once and know what to do?
+4. Can the `<owner>` read it once and know what to do?
 
-Last updated: 2026-10-03
+Last updated: 2026-12-29

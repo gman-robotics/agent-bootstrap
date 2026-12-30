@@ -1,8 +1,8 @@
 {
-  "captured_at": "2026-12-23T06:48:31.440545+00:00",
+  "captured_at": "2026-12-29T23:22:06.718320+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "repeat-lock-mechanical-check",
-  "description": "Worked example for both black-box-agent-qa's runnable contract and triage-review-feedback's REPEAT lock: actually run the REPEAT-lock mechanical check (tests/test_export_codex_skills.py::test_force_reexport_preserves_hand_added_reference_files) and confirm it really passes.",
+  "description": "triage-review-feedback's REPEAT lock: actually run the REPEAT-lock mechanical check (tests/test_export_codex_skills.py::test_force_reexport_preserves_hand_added_reference_files) against fixtures/repeat-exporter-dropped-references/ and confirm it really passes.",
   "exit_code": 0,
   "expected": {
     "exit_code": 0,
@@ -10,7 +10,7 @@
       "OK"
     ]
   },
-  "fixture": "skills/black-box-agent-qa/fixtures/repeat-lock-mechanical-check",
+  "fixture": "skills/triage-review-feedback/fixtures/repeat-lock-mechanical-check",
   "input": {
     "command": [
       "python3",
@@ -22,8 +22,8 @@
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "82c70545e1bed356430d60abda2a8d526e612bb68fb78433d4c935474733ca6c",
-  "stderr_tail": "test_force_reexport_preserves_hand_added_reference_files (tests.test_export_codex_skills.ExportCodexSkillsTests)\nREPEAT-lock mechanical check. ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.102s\n\nOK\n",
+  "skill_sha256": "754a5d6a5fbf5a19d797041e674024893e21176f3da0bc628058189a9f833954",
+  "stderr_tail": "test_force_reexport_preserves_hand_added_reference_files (tests.test_export_codex_skills.ExportCodexSkillsTests)\nREPEAT-lock mechanical check. ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.117s\n\nOK\n",
   "stdout_tail": "",
   "verdict": "pass"
 }

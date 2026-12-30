@@ -13,7 +13,7 @@ Triggers on /ub-mode or CI ub-gates confirmation in plan-code-review, expert-pr-
 
 1. Read `references/source.md` and `references/gates-by-language.md` before acting.
 2. Implementer: run dryer, crapper, and mutator on new code before the PR (bash scripts/ub_gates_container.sh). Reviewer: read CI ub-gates outcome only.
-3. Put real results on the PR Gates line. Blocking findings on changed code are fixed or escalated to the CoS.
+3. Put real results on the PR Gates line. Blocking findings on changed code are fixed or escalated to the coordinator.
 
 ## Compatibility Notes
 

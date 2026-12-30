@@ -1,8 +1,8 @@
 {
-  "captured_at": "2026-10-03T16:54:49.702957+00:00",
+  "captured_at": "2026-12-29T23:17:37.037285+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
-  "description": "Structure and rule-text check for skills/project-carry-through/SKILL.md (GMA-86 standing rule skill).",
+  "description": "Structure and rule-text check for skills/project-carry-through/SKILL.md (standing rule skill).",
   "exit_code": 0,
   "expected": {
     "exit_code": 0,
@@ -22,17 +22,17 @@
       "Never skip a safety rule",
       "blocker-walkthrough",
       "asd-ste100-writing",
-      "Use this when a project or plan was agreed with Tom, and you must decide whether to ask him a question or keep working.",
+      "Use this when a project or plan was agreed with the `<owner>`, and you must decide whether to ask a question or keep working.",
       "(sign in, an access key, a payment, or approval of a decision that is on hold)",
-      "Do not ask Tom:",
+      "Do not ask the `<owner>`:",
       "for confirmation of agreed work",
       "for a go on a step that the plan already approved",
-      "When a step is blocked by Tom, write the blocker in the blocker list"
+      "When a step is blocked by the `<owner>`, write the blocker in the blocker list"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "28f179b42754d2adfed1f9eee0aa41d20a651861003ba5d8376453fc862a53fe",
+  "skill_sha256": "2dd4f9beb2f26fdda0935c4a814c10e4528f8fd2057dbbb1648edfd7f7bbb615",
   "stderr_tail": "",
   "stdout_tail": "OK: project-carry-through\n",
   "verdict": "pass"
