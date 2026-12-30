@@ -17,8 +17,13 @@ means unset), and env SKILL_SANITIZE_DENYLIST (comma/newline separated). One
 entry per line; blank lines and # comments are ignored; an `exact:` prefix
 makes the term case-sensitive, otherwise matching is case-insensitive.
 
-Stdlib only. Exit codes: 0 clean, 1 findings, 2 usage/input error (including
---require-denylist with no denylist terms loaded).
+With --require-denylist, a defined SKILL_SANITIZE_DENYLIST that parses to
+zero terms exits 2 ("no denylist terms loaded"), as does a configured file
+source that loads no terms while the env variable is missing. A missing env
+variable with no other configured source prints a "warning: " line on
+stderr and still runs the structural pattern-only scan.
+
+Stdlib only. Exit codes: 0 clean, 1 findings, 2 usage/input error.
 """
 from __future__ import annotations
 
@@ -217,11 +222,34 @@ def denylist_file_entries(path: Path, required: bool) -> list:
     return text.splitlines()
 
 
+def _missing_denylist_warning(env_missing: bool, source_configured: bool) -> bool:
+    """True when a missing env variable leaves only the structural scan."""
+    if not env_missing:
+        return False
+    if source_configured:
+        print("no denylist terms loaded", file=sys.stderr)
+        raise SystemExit(2)
+    print("warning: SKILL_SANITIZE_DENYLIST is not set; "
+          "only the structural pattern scan runs", file=sys.stderr)
+    return True
+
+
+def _denylist_source_configured(args: argparse.Namespace) -> bool:
+    """True when any file-based denylist source was explicitly provided."""
+    return (args.denylist is not None
+            or bool(os.environ.get("SKILL_SANITIZE_DENYLIST_FILE", ""))
+            or (not args.no_denylist
+                and (args.root / DEFAULT_DENYLIST_NAME).is_file()))
+
+
 def load_denylist(args: argparse.Namespace) -> tuple:
     """Union of default file, --denylist, env file, and env terms, compiled."""
+    env_missing = "SKILL_SANITIZE_DENYLIST" not in os.environ
+    default_path = args.root / DEFAULT_DENYLIST_NAME
+    source_configured = _denylist_source_configured(args)
     entries = []
     if not args.no_denylist:
-        entries += denylist_file_entries(args.root / DEFAULT_DENYLIST_NAME, required=False)
+        entries += denylist_file_entries(default_path, required=False)
     if args.denylist is not None:
         entries += denylist_file_entries(args.denylist, required=True)
     env_file = os.environ.get("SKILL_SANITIZE_DENYLIST_FILE", "")
@@ -230,8 +258,9 @@ def load_denylist(args: argparse.Namespace) -> tuple:
     entries += re.split(r"[,\n]", os.environ.get("SKILL_SANITIZE_DENYLIST", ""))
     patterns = denylist_patterns(entries)
     if args.require_denylist and not patterns:
-        print("no denylist terms loaded", file=sys.stderr)
-        raise SystemExit(2)
+        if not _missing_denylist_warning(env_missing, source_configured):
+            print("no denylist terms loaded", file=sys.stderr)
+            raise SystemExit(2)
     return patterns
 
 
@@ -351,7 +380,9 @@ def parse_args(argv: list | None = None) -> argparse.Namespace:
     parser.add_argument("--no-denylist", action="store_true",
                         help=f"skip the default <root>/{DEFAULT_DENYLIST_NAME}")
     parser.add_argument("--require-denylist", action="store_true",
-                        help="exit 2 when no denylist terms load (CI guard)")
+                        help="CI guard: exit 2 when a set denylist source loads "
+                             "no terms; a missing SKILL_SANITIZE_DENYLIST warns "
+                             "and runs the pattern-only scan")
     return parser.parse_args(argv)
 
 

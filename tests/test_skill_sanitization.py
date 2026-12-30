@@ -326,8 +326,8 @@ class DenylistLoadingTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
-        for name in ("SKILL_SANITIZE_DENYLIST", "SKILL_SANITIZE_DENYLIST_FILE"):
-            self._patch_env(name, "")
+        self._patch_env("SKILL_SANITIZE_DENYLIST", "")
+        self._patch_env("SKILL_SANITIZE_DENYLIST_FILE", "")
 
     def _patch_env(self, name: str, value: str) -> None:
         patcher = mock.patch.dict(os.environ, {name: value})
@@ -398,15 +398,28 @@ class DenylistLoadingTests(unittest.TestCase):
         extra.write_text("fakebot\nexact:fakebot\n", encoding="utf-8")
         self.assertEqual(self.terms("--denylist", str(extra)), 2)
 
-    def test_require_denylist_fails_with_no_terms(self) -> None:
+    def test_require_denylist_warns_and_passes_when_env_missing(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True):
+            args = css.parse_args(["--root", str(self.root), "--require-denylist"])
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                patterns = css.load_denylist(args)
+        self.assertEqual(patterns, ())
+        self.assertIn("warning: SKILL_SANITIZE_DENYLIST is not set", err.getvalue())
+        self.assertNotIn("no denylist terms loaded", err.getvalue())
+
+    def test_require_denylist_fails_when_env_set_but_empty(self) -> None:
+        self._patch_env("SKILL_SANITIZE_DENYLIST", "")
         args = css.parse_args(["--root", str(self.root), "--require-denylist"])
         err = io.StringIO()
         with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
             css.load_denylist(args)
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("no denylist terms loaded", err.getvalue())
+        self.assertNotIn("warning:", err.getvalue())
 
     def test_require_denylist_fails_with_only_comments(self) -> None:
+        self._patch_env("SKILL_SANITIZE_DENYLIST", "")
         extra = self.root / "extra.txt"
         extra.write_text("# note, ,\n", encoding="utf-8")
         args = css.parse_args(
@@ -415,6 +428,32 @@ class DenylistLoadingTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
             css.load_denylist(args)
         self.assertEqual(caught.exception.code, 2)
+
+    def test_require_denylist_uses_file_terms_when_env_missing(self) -> None:
+        extra = self.root / "extra.txt"
+        extra.write_text("fakebot\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            args = css.parse_args(
+                ["--root", str(self.root), "--require-denylist", "--denylist", str(extra)]
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                patterns = css.load_denylist(args)
+        self.assertEqual(len(patterns), 1)
+        self.assertEqual(err.getvalue(), "")
+
+    def test_require_denylist_fails_when_env_missing_and_file_empty(self) -> None:
+        extra = self.root / "extra.txt"
+        extra.write_text("# note only\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            args = css.parse_args(
+                ["--root", str(self.root), "--require-denylist", "--denylist", str(extra)]
+            )
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                css.load_denylist(args)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("no denylist terms loaded", err.getvalue())
 
     def test_require_denylist_passes_with_env_term(self) -> None:
         self._patch_env("SKILL_SANITIZE_DENYLIST", "fakebot")
@@ -875,6 +914,77 @@ class SanitizationFixtureTests(unittest.TestCase):
         self.assertNotIn("acme_secret_person", result.stdout + result.stderr)
 
 
+class RequireDenylistCliTests(unittest.TestCase):
+    """--require-denylist end to end on a synthetic root; env starts absent."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        make_fixture_repo(self.root, skills=(FAKE_A,), grok=False, index=False)
+        self.skill_md = self.root / "skills" / FAKE_A / "SKILL.md"
+        patcher = mock.patch.dict(os.environ, {}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def check(self, env: dict | None = None, *extra: str) -> subprocess.CompletedProcess:
+        env_patch = {"SKILL_SANITIZE_DENYLIST_FILE": ""}
+        env_patch.update(env or {})
+        with mock.patch.dict(os.environ, env_patch):
+            return run_main("--root", str(self.root), "--skill", FAKE_A,
+                            "--skills-only", *extra)
+
+    def test_missing_env_warns_and_clean_scan_exits_zero(self) -> None:
+        result = self.check(None, "--require-denylist")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("warning: SKILL_SANITIZE_DENYLIST is not set", result.stderr)
+        self.assertIn("only the structural pattern scan runs", result.stderr)
+        self.assertIn("OK (1 skills, 0 denylist terms)", result.stdout)
+
+    def test_missing_env_still_runs_structural_scan(self) -> None:
+        self.skill_md.write_text("clean\nmail acme@example.com here\n", encoding="utf-8")
+        result = self.check(None, "--require-denylist")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("warning: SKILL_SANITIZE_DENYLIST is not set", result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/SKILL.md:2: email", result.stdout)
+
+    def test_set_but_empty_env_exits_two(self) -> None:
+        for value in ("", "   ", ", ,", "# comment only"):
+            with self.subTest(value=value):
+                result = self.check({"SKILL_SANITIZE_DENYLIST": value}, "--require-denylist")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("no denylist terms loaded", result.stderr)
+                self.assertNotIn("warning:", result.stderr)
+
+    def test_set_with_terms_flags_term_and_reports_count(self) -> None:
+        self.skill_md.write_text("ask fakebot now\n", encoding="utf-8")
+        result = self.check({"SKILL_SANITIZE_DENYLIST": "fakebot"}, "--require-denylist")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/SKILL.md:1: denylist", result.stdout)
+        self.assertIn("FAIL (1 findings, 1 denylist terms)", result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assertNotIn("fakebot", result.stdout + result.stderr)
+
+    def test_missing_env_with_default_file_terms_has_no_warning(self) -> None:
+        (self.root / css.DEFAULT_DENYLIST_NAME).write_text("fakebot\n", encoding="utf-8")
+        self.skill_md.write_text("ask fakebot now\n", encoding="utf-8")
+        result = self.check(None, "--require-denylist")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertIn("FAIL (1 findings, 1 denylist terms)", result.stdout)
+
+    def test_missing_env_with_empty_default_file_exits_two(self) -> None:
+        (self.root / css.DEFAULT_DENYLIST_NAME).write_text("# note only\n", encoding="utf-8")
+        result = self.check(None, "--require-denylist")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no denylist terms loaded", result.stderr)
+
+    def test_without_require_denylist_missing_env_has_no_warning(self) -> None:
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+
+
 class AgentsMdScanTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -927,14 +1037,44 @@ class AgentsMdScanTests(unittest.TestCase):
 
 
 class CiWorkflowTests(unittest.TestCase):
-    def test_ci_sanitization_step_requires_denylist(self) -> None:
+    def step_block(self) -> str:
         text = (REPO_ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
         start = text.index("- name: Skill sanitization check")
         # Skip past this step's own name line; splitting on "- name:" from
         # its start would cut at the step's own marker and yield "".
-        block = text[text.index("\n", start) + 1:].split("- name:", 1)[0]
-        self.assertIn("run: python3 scripts/check_skill_sanitization.py --require-denylist", block)
+        return text[text.index("\n", start) + 1:].split("- name:", 1)[0]
+
+    def test_ci_sanitization_step_requires_denylist(self) -> None:
+        block = self.step_block()
+        self.assertIn("run: |", block)
+        self.assertIn("python3 scripts/check_skill_sanitization.py --require-denylist", block)
         self.assertNotIn("continue-on-error", block)
+
+    def test_ci_sanitization_step_unsets_empty_secret(self) -> None:
+        block = self.step_block()
+        self.assertIn('if [ -z "$SKILL_SANITIZE_DENYLIST" ]; then', block)
+        self.assertIn("unset SKILL_SANITIZE_DENYLIST", block)
+        self.assertIn("fi", block)
+        self.assertIn("SKILL_SANITIZE_DENYLIST: ${{ secrets.SKILL_SANITIZE_DENYLIST }}", block)
+
+    def test_step_shell_logic_unsets_empty_and_keeps_nonempty(self) -> None:
+        block = self.step_block()
+        lines = block.splitlines()
+        run_at = next(idx for idx, line in enumerate(lines) if line.strip() == "run: |")
+        indent = len(lines[run_at]) - len(lines[run_at].lstrip()) + 2
+        body = [line[indent:] for line in lines[run_at + 1:] if line.strip()]
+        marker = "python3 scripts/check_skill_sanitization.py --require-denylist"
+        script = "\n".join(line for line in body if line != marker)
+        probe = script + '\nif [ -z "${SKILL_SANITIZE_DENYLIST+x}" ]; then echo absent; else echo set; fi\n'
+        for value, expected in (("", "absent"), ("   ", "set"), ("fakebot", "set")):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    ["bash", "-c", probe],
+                    env={**os.environ, "SKILL_SANITIZE_DENYLIST": value},
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
 
 
 class ParseArgsTests(unittest.TestCase):
