@@ -24,7 +24,6 @@ try:
     from scripts.review_policy import (
         RESTAMP_RANGE_RE,
         SHA40_RE,
-        VERDICT_PREFIX_RE,
         is_restamp,
         parse_verdict,
     )
@@ -35,7 +34,6 @@ except ModuleNotFoundError as err:  # run as `python3 scripts/pr_body_replay.py`
     from review_policy import (
         RESTAMP_RANGE_RE,
         SHA40_RE,
-        VERDICT_PREFIX_RE,
         is_restamp,
         parse_verdict,
     )
@@ -204,8 +202,7 @@ def _verdict_unknowns(entries: list[dict]) -> list[tuple[str, str]]:
     Reports never quote the line. Runs with or without --linear-json."""
     unknowns: list[tuple[str, str]] = []
     for index, entry in enumerate(entries, start=1):
-        line = entry.get("line", "")
-        if VERDICT_PREFIX_RE.match(line.strip()) and _entry_verdict(entry) is None:
+        if _entry_verdict(entry) is None:
             unknowns.append(("Verdict", f"verdict entry {index} cannot be read"))
         if parse_utc(entry.get("created_at")) is None:
             unknowns.append(
@@ -317,35 +314,54 @@ def _restamp_stamp_shape_ok(stamps: list[tuple]) -> bool:
 
 def _restamp_record_ok(entries: list[dict], stamps: list[tuple], body: str) -> bool:
     """Exactly one APPROVE 2/2 re-stamp with a 40-hex head and a time, one
-    earlier APPROVE 2/2 with a time, no over-cap or later verdict, and a
-    body range that matches both SHAs."""
+    earlier APPROVE 2/2 with a time, every other entry timed and no later
+    than the re-stamp, no over-cap verdict, and a body range that starts
+    at the base APPROVE SHA and ends at the head."""
     if not _restamp_stamp_shape_ok(stamps):
         return False
-    head = stamps[0][0].sha
-    return _restamp_base_ok(entries, stamps[0][0]) and _restamp_body_range_ok(body, head)
+    stamp_verdict, stamp_time = stamps[0]
+    base_sha = _restamp_base_sha(entries, stamp_time)
+    if base_sha is None:
+        return False
+    return _restamp_body_range_ok(body, stamp_verdict.sha, base_sha)
 
 
-def _restamp_base_ok(entries: list[dict], stamp_verdict) -> bool:
-    approves = 0
+def _restamp_other_verdict(entry: dict, stamp_time: datetime):
+    """Parsed verdict for a non-stamp entry only when it is timed, earlier
+    than the re-stamp, and within the two base rounds."""
+    verdict = _entry_verdict(entry)
+    created = parse_utc(entry.get("created_at"))
+    if verdict is None or created is None or created >= stamp_time:
+        return None
+    if verdict.round > verdict.cap or verdict.round > 2:
+        return None
+    return verdict
+
+
+def _restamp_base_sha(entries: list[dict], stamp_time: datetime) -> str | None:
+    """SHA of the single earlier APPROVE 2/2; None when any other entry is
+    unreadable, untimed, later than the re-stamp, over-cap, round 3+, or a
+    second APPROVE 2/2."""
+    base_sha = None
     for entry in entries:
-        verdict = _entry_verdict(entry)
-        if verdict is None or is_restamp(entry.get("line", "")):
+        if is_restamp(entry.get("line", "")):
             continue
-        if verdict.round > verdict.cap or verdict.round > 2:
-            return False
+        verdict = _restamp_other_verdict(entry, stamp_time)
+        if verdict is None:
+            return None
         if verdict.decision == "APPROVE" and (verdict.round, verdict.cap) == (2, 2):
-            if parse_utc(entry.get("created_at")) is None:
-                return False
-            approves += 1
-    return approves == 1
+            if base_sha is not None:
+                return None
+            base_sha = verdict.sha
+    return base_sha
 
 
-def _restamp_body_range_ok(body: str, head: str) -> bool:
+def _restamp_body_range_ok(body: str, head: str, base_sha: str) -> bool:
     values = pf.field_values(body, "Re-stamp")
     if len(values) != 1 or not pf._restamp_blocks(body):
         return False
     pairs = RESTAMP_RANGE_RE.findall("Re-stamp-Range: " + values[0])
-    return len(pairs) == 1 and pairs[0][1] == head and pairs[0][0] != head
+    return len(pairs) == 1 and pairs[0] == (base_sha, head)
 
 
 def _record_restamp_flags(record: dict) -> list[tuple[str, str]]:

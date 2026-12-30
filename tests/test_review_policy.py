@@ -90,7 +90,7 @@ def _check_cli(comments: list[dict], *, head: str = "bbbbbbb", tier: str = "T1",
                extra: tuple[str, ...] = ()) -> tuple[int, str, str]:
     current = {
         "headRefOid": head,
-        "body": "Linear: https://linear.app/gman/issue/GMA-711\n",
+        "body": "Linear: https://linear.app/example-org/issue/GMA-1\n",
         "labels": [],
         "comments": comments,
     }
@@ -2170,9 +2170,9 @@ class RestampTests(unittest.TestCase):
     def _restamp_body(self, head: str, approved: str, decision: str = "APPROVE",
                       session: str = "rev-stamp-1") -> str:
         text = (
-            f"Verdict: {decision} @{head} (round 2/2 re-stamp, {MODEL})\n"
+            f"Verdict: {decision} @{head} (round 2/2 re-stamp, example-model high)\n"
             f"Re-stamp-Range: {approved}..{head}\n"
-            + _indep_lines("qwen4-max", "impl-stamp-1", session)
+            + _indep_lines("other-model", "impl-stamp-1", session)
         )
         if decision == "APPROVE":
             text += f"\n\n{PHRASE_COS}"
@@ -2183,8 +2183,9 @@ class RestampTests(unittest.TestCase):
 
     def _base_comments(self) -> list[dict]:
         return [
-            _counted(self.SHA_A, 1, login="fakebot"),
-            _counted(self.SHA_B, 2, decision="APPROVE", login="fakebot"),
+            _counted(self.SHA_A, 1, login="fakebot", implementer_model="other-model"),
+            _counted(self.SHA_B, 2, decision="APPROVE", login="fakebot",
+                     implementer_model="other-model"),
         ]
 
     def _check(self, comments: list[dict], head: str, *extra: str,
@@ -2207,8 +2208,9 @@ class RestampTests(unittest.TestCase):
 
     def test_restamp_refused_for_cap_four(self) -> None:
         comments = [
-            _counted(self.SHA_A, 1, cap=4, login="fakebot"),
-            _counted(self.SHA_B, 2, cap=4, decision="APPROVE", login="fakebot"),
+            _counted(self.SHA_A, 1, cap=4, login="fakebot", implementer_model="other-model"),
+            _counted(self.SHA_B, 2, cap=4, decision="APPROVE", login="fakebot",
+                     implementer_model="other-model"),
         ]
         code, out, _ = self._check(comments, self.SHA_C, "--restamp", tier="T3")
         self.assertEqual(code, 3)
@@ -2266,12 +2268,127 @@ class RestampTests(unittest.TestCase):
 
     def test_ignored_restamp_stops(self) -> None:
         ignored = self._restamp_comment(self.SHA_C, self.SHA_B)
-        ignored["body"] = ignored["body"].replace("qwen4-max", MODEL)
+        ignored["body"] = ignored["body"].replace("other-model", "example-model")
         comments = self._base_comments() + [ignored]
         code, out, err = self._check(comments, self.SHA_C)
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("restamp_invalid"))
         self.assertIn("same_model", err)
+
+    def test_reused_session_restamp_stops(self) -> None:
+        reused = self._restamp_comment(self.SHA_C, self.SHA_B, session="rev-base-2")
+        comments = [
+            _counted(self.SHA_A, 1, login="fakebot", implementer_model="other-model"),
+            _counted(self.SHA_B, 2, decision="APPROVE", login="fakebot",
+                     implementer_model="other-model", review_session="rev-base-2"),
+            reused,
+        ]
+        code, out, err = self._check(comments, self.SHA_C)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+        self.assertIn("reused_session", err)
+
+    def test_restamp_refused_for_extra_revise_two_of_two(self) -> None:
+        comments = self._base_comments() + [
+            _counted("d" * 40, 2, decision="REVISE", login="fakebot",
+                     implementer_model="other-model"),
+        ]
+        code, out, _ = self._check(comments, self.SHA_C, "--restamp")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_refused"))
+
+    def test_restamp_refused_for_reused_head(self) -> None:
+        code, out, _ = self._check(self._base_comments(), self.SHA_B, "--restamp")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_refused"))
+
+    def test_restamp_range_start_differs_from_base_approve_stops(self) -> None:
+        comments = self._base_comments() + [
+            self._restamp_comment(self.SHA_C, self.SHA_A)
+        ]
+        code, out, _ = self._check(comments, self.SHA_C)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+
+    def test_extra_verdict_outside_base_rounds_stops(self) -> None:
+        comments = self._base_comments() + [
+            _counted("d" * 40, 1, login="fakebot", implementer_model="other-model"),
+            self._restamp_comment(self.SHA_C, self.SHA_B),
+        ]
+        code, out, _ = self._check(comments, self.SHA_C)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+
+    def test_recorded_restamp_with_sibling_base_approve_stops(self) -> None:
+        comments = [self._restamp_comment(self.SHA_C, self.SHA_B)]
+        code, out, _ = self._check(comments, self.SHA_C,
+                                   prior_comments=self._base_comments())
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+
+    def test_recorded_restamp_base_revise_two_of_two_stops(self) -> None:
+        comments = [
+            _counted(self.SHA_A, 2, decision="REVISE", login="fakebot",
+                     implementer_model="other-model"),
+            _counted(self.SHA_B, 2, decision="APPROVE", login="fakebot",
+                     implementer_model="other-model"),
+            self._restamp_comment(self.SHA_C, self.SHA_B),
+        ]
+        code, out, _ = self._check(comments, self.SHA_C)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+
+    def test_recorded_restamp_base_shas_shared_stops(self) -> None:
+        comments = [
+            _counted(self.SHA_B, 1, login="fakebot", implementer_model="other-model"),
+            _counted(self.SHA_B, 2, decision="APPROVE", login="fakebot",
+                     implementer_model="other-model"),
+            self._restamp_comment(self.SHA_C, self.SHA_B),
+        ]
+        code, out, _ = self._check(comments, self.SHA_C)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+
+    def test_recorded_restamp_head_on_round_one_sha_stops(self) -> None:
+        comments = self._base_comments() + [
+            self._restamp_comment(self.SHA_A, self.SHA_B)
+        ]
+        code, out, _ = self._check(comments, self.SHA_A)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_invalid"))
+
+    def test_new_head_after_restamp_escalates(self) -> None:
+        comments = self._base_comments() + [self._restamp_comment(self.SHA_C, self.SHA_B)]
+        code, out, _ = self._check(comments, "d" * 40)
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_escalate"))
+
+    def test_repeated_restamp_request_escalates(self) -> None:
+        comments = self._base_comments() + [self._restamp_comment(self.SHA_C, self.SHA_B)]
+        code, out, _ = self._check(comments, self.SHA_C, "--restamp")
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("restamp_escalate"))
+
+    def test_lint_verdict_rejects_malformed_restamp(self) -> None:
+        text = self._restamp_body(self.SHA_C, self.SHA_B).replace(
+            f"Re-stamp-Range: {self.SHA_B}..{self.SHA_C}\n", "")
+        code, _, err = _run("lint-verdict", text)
+        self.assertEqual(code, 1)
+        self.assertIn("Re-stamp-Range", err)
+        huge = "9" * 5000
+        overlong = self._restamp_body(self.SHA_C, self.SHA_B).replace(
+            "round 2/2", f"round {huge}/2", 1)
+        code, _, err = _run("lint-verdict", overlong)
+        self.assertEqual(code, 1)
+        self.assertIn("does not parse", err)
+
+    def test_format_restamp_without_independence_labels_exits_two(self) -> None:
+        code, _, err = _run(
+            "format-verdict", "APPROVE", self.SHA_B, "2", "--tier", "T1",
+            "--restamp-from", self.SHA_A,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("independence", err)
 
     def test_morgan_ok_does_not_override_restamp_stop(self) -> None:
         comments = self._base_comments() + [
@@ -2285,8 +2402,9 @@ class RestampTests(unittest.TestCase):
         from unittest import mock
 
         comments = [
-            _counted(self.SHA_A, 1, cap=2, login="fakebot"),
-            _counted(self.SHA_B, 2, cap=2, decision="APPROVE", login="fakebot"),
+            _counted(self.SHA_A, 1, cap=2, login="fakebot", implementer_model="other-model"),
+            _counted(self.SHA_B, 2, cap=2, decision="APPROVE", login="fakebot",
+                     implementer_model="other-model"),
         ]
         # The base rounds are the cap-2 pair a re-stamp requires. Without
         # --restamp this small T3 round-3 check needs the Linear CoS note;
@@ -2300,12 +2418,13 @@ class RestampTests(unittest.TestCase):
         code, out, err = _run(
             "format-verdict", "APPROVE", self.SHA_B, "2", "--tier", "T1",
             "--restamp-from", self.SHA_A,
-            "--implementer-model", "qwen4-max",
+            "--reviewer-model", "example-model",
+            "--implementer-model", "other-model",
             "--implementer-session", "impl-stamp-1",
             "--review-session", "rev-stamp-1",
         )
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"(round 2/2 re-stamp, {MODEL})", out.splitlines()[0])
+        self.assertIn("(round 2/2 re-stamp, example-model)", out.splitlines()[0])
         self.assertIn(f"Re-stamp-Range: {self.SHA_A}..{self.SHA_B}", out)
         self.assertEqual(_run("lint-verdict", out), (0, "", ""))
         self.assertEqual(rp.lint_restamp(out), [])
@@ -2315,7 +2434,8 @@ class RestampTests(unittest.TestCase):
         ):
             code, _, err = _run(
                 "format-verdict", "APPROVE", self.SHA_B, "2", "--tier", "T1",
-                "--implementer-model", "qwen4-max",
+                "--reviewer-model", "example-model",
+                "--implementer-model", "other-model",
                 "--implementer-session", "impl-stamp-1",
                 "--review-session", "rev-stamp-1", *bad_args,
             )
@@ -2324,7 +2444,8 @@ class RestampTests(unittest.TestCase):
         code, _, err = _run(
             "format-verdict", "APPROVE", self.SHA_B, "1", "--tier", "T1",
             "--restamp-from", self.SHA_A,
-            "--implementer-model", "qwen4-max",
+            "--reviewer-model", "example-model",
+            "--implementer-model", "other-model",
             "--implementer-session", "impl-stamp-1",
             "--review-session", "rev-stamp-1",
         )
@@ -2337,14 +2458,19 @@ class RestampTests(unittest.TestCase):
         upper = body.replace("re-stamp", "RE-STAMP", 1)
         self.assertTrue(rp.is_restamp(upper))
         self.assertFalse(rp.is_restamp(body.replace("re-stamp", "re-stamp final", 1)))
-        self.assertFalse(rp.is_restamp(f"Verdict: APPROVE @{self.SHA_C} (round 2/2, {MODEL})"))
+        self.assertFalse(rp.is_restamp(
+            f"Verdict: APPROVE @{self.SHA_C} (round 2/2, example-model high)"))
 
     def test_plain_check_round_unchanged(self) -> None:
-        comments = [_counted("aaaaaaa", 1), _counted("ccccccc", 2)]
-        code, out, err = _check_cli(comments, head="ddddddd")
+        comments = [
+            _counted("aaaaaaa", 1, login="fakebot", implementer_model="other-model"),
+            _counted("ccccccc", 2, login="fakebot", implementer_model="other-model"),
+        ]
+        code, out, err = _check_cli(comments, head="ddddddd", policy=self.policy)
         self.assertEqual(code, 3)
         self.assertTrue(out.startswith("cap_plus_one_needs_morgan round=3 cap=2"))
-        code, out, _ = _check_cli(comments, head="ddddddd", extra=("--morgan-ok",))
+        code, out, _ = _check_cli(comments, head="ddddddd", policy=self.policy,
+                                  extra=("--morgan-ok",))
         self.assertEqual((code, out), (0, "ok round=3 cap=2"))
 
 

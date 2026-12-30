@@ -139,7 +139,7 @@ The records file is `{"version": 1, "records": [...]}`. Each record needs `repo`
 
 Verdict selection: the earliest over-cap verdict wins; when none is over the cap, the highest round wins; when no entry parses, the body's `Review-round:`/`Verdict:` lines supply the round. An over-cap verdict with a missing or bad `created_at` is chosen with no time, so the `Cap+1:` time check reports `UNKNOWN` and cannot pass a late note.
 
-`UNKNOWN Verdict` lines: an entry whose line starts with `Verdict:` (any case, with whitespace after the colon) but cannot be read reports `UNKNOWN ... Verdict: verdict entry N cannot be read`; an entry with a missing or bad `created_at` reports `verdict entry N has a missing or bad created_at`. These reports run with or without `--linear-json`, never quote the line, and are not flags.
+`UNKNOWN Verdict` lines: every entry the replay cannot read as a verdict reports `UNKNOWN ... Verdict: verdict entry N cannot be read`; an entry with a missing or bad `created_at` reports `verdict entry N has a missing or bad created_at`. These reports run with or without `--linear-json`, never quote the line, and are not flags.
 
 The time checks read only the first `Plan-doc:` and first `Cap+1:` field line. An absent or invalid first line adds no `UNKNOWN`; the field check already flags it. A first `Cap+1:` line on another ticket skips the time check.
 

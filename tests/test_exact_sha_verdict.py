@@ -2650,9 +2650,11 @@ class CollectorSuiteJoinTests(IsolatedSummaryTestCase):
 
     def test_mixed_suite_and_url_duplicates_group_together(self):
         calls = []
+        url_only = raw_check(20)
+        del url_only["check_suite"]
         runner = self.fake_runner(
             calls, runs=[raw_run(run_attempt=2)],
-            checks=[self.suite_only_check(10, conclusion="failure"), raw_check(20)],
+            checks=[self.suite_only_check(10, conclusion="failure"), url_only],
             jobs=[job_row(10, 1), job_row(20, 2)])
         snap = collector.collect_snapshot("o/r", 7, runner=runner)
         self.assertEqual(len(self.jobs_calls(calls)), 1)
@@ -2698,20 +2700,27 @@ class CollectorPaginateKeyTests(IsolatedSummaryTestCase):
     def test_missing_check_runs_key_does_not_produce_snapshot(self):
         base = self.fake_runner([], runs=[raw_run()], checks=[raw_check()])
 
-        def runner(argv):
+        def fake_runner(argv):
             if "/check-runs" in argv[4]:
                 return {"total_count": 0}
             return base(argv)
 
+        real_collect = collector.collect_snapshot
+
+        def collect_with_fake_runner(repo, pr, sanitize=False, runner=None):
+            return real_collect(repo, pr, sanitize=sanitize, runner=fake_runner)
+
         env = {k: v for k, v in os.environ.items() if k != "GITHUB_EVENT_PATH"}
         with mock.patch.dict(os.environ, env, clear=True):
-            with tempfile.TemporaryDirectory() as tmp:
-                out = Path(tmp) / "snap.json"
-                code, stdout, err = run_collector_cli(
-                    "--repo", "o/r", "--pr", "7", "--out", str(out))
-                self.assertEqual(code, 1)
-                self.assertIn("collection failed", err)
-                self.assertFalse(out.exists())
+            with mock.patch.object(collector, "collect_snapshot", collect_with_fake_runner):
+                with tempfile.TemporaryDirectory() as tmp:
+                    out = Path(tmp) / "snap.json"
+                    code, stdout, err = run_collector_cli(
+                        "--repo", "o/r", "--pr", "7", "--out", str(out))
+                    self.assertEqual(code, 1)
+                    self.assertIn("collection failed", err)
+                    self.assertIn("unexpected payload", err)
+                    self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

@@ -717,6 +717,20 @@ class RestampFieldTests(unittest.TestCase):
         findings = check_fields(body)
         self.assertEqual(flag_fields(findings), ["Cap+1"])
 
+    def test_restamp_without_line_flags(self) -> None:
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                + self.block(self.SHA_B, self.SHA_A))
+        findings = check_fields(body)
+        self.assertEqual(flag_fields(findings), ["Cap+1"])
+        self.assertTrue(any("Re-stamp:" in f.rule for f in findings))
+
+    def test_duplicate_restamp_line_flags(self) -> None:
+        body = (self.body(self.SHA_B, self.SHA_A)
+                + f"Re-stamp: {self.SHA_A}..{self.SHA_B}\n")
+        findings = check_fields(body)
+        self.assertIn("Cap+1", flag_fields(findings))
+        self.assertTrue(any("only one Re-stamp:" in f.rule for f in findings))
+
     def test_restamp_range_mismatch_flags(self) -> None:
         body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
                 f"Re-stamp: {self.SHA_C}..{self.SHA_B}\n"
@@ -743,10 +757,10 @@ class RestampFieldTests(unittest.TestCase):
         self.assertIn("Cap+1", flag_fields(findings))
         self.assertTrue(any("second re-stamp" in f.rule for f in findings))
 
-    def test_quoted_restamp_is_ignored(self) -> None:
+    def test_quoted_invalid_restamp_is_ignored(self) -> None:
+        invalid = self.body(self.SHA_B, self.SHA_A, phrase=False)
         body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
-                + "".join(f"> {line}\n" for line in
-                          self.body(self.SHA_B, self.SHA_A).splitlines()[2:]))
+                + "".join(f"> {line}\n" for line in invalid.splitlines()[2:]))
         self.assertEqual(check_fields(body), [])
 
     def test_restamp_rule_never_quotes_body(self) -> None:
@@ -755,9 +769,21 @@ class RestampFieldTests(unittest.TestCase):
                 f"Re-stamp: {marker}\n"
                 f"Verdict: APPROVE @{self.SHA_B} (round 2/2 re-stamp, example-model high)\n"
                 f"Re-stamp-Range: {self.SHA_A}..{self.SHA_B} {marker}\n")
-        for finding in check_fields(body):
+        findings = check_fields(body)
+        self.assertTrue(findings)
+        for finding in findings:
             self.assertNotIn(marker, finding.rule)
             self.assertIn("Cap+1", finding.rule)
+
+    def test_overlong_restamp_round_flags_without_crash(self) -> None:
+        huge = "9" * 5000
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                f"Re-stamp: {self.SHA_A}..{self.SHA_B}\n"
+                f"Verdict: APPROVE @{self.SHA_B} (round {huge}/2 re-stamp, example-model high)\n"
+                f"Re-stamp-Range: {self.SHA_A}..{self.SHA_B}\n")
+        findings = check_fields(body)
+        self.assertTrue(findings)
+        self.assertEqual(flag_fields(findings), ["Cap+1"])
 
 
 class FixturePiiScanTests(unittest.TestCase):

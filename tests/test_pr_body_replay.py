@@ -817,14 +817,22 @@ class VerdictUnknownTests(unittest.TestCase):
         self.assertNotIn(marker, format_text([result]))
         self.assertNotIn(marker, format_json([result]))
 
-    def test_readable_entries_stay_quiet(self) -> None:
+    def test_every_unreadable_entry_is_reported(self) -> None:
         rec = record(verdicts=[
-            {"line": "a status note", "created_at": "2026-12-28T09:00:00Z"},
+            {"line": "garbage", "created_at": "2026-12-28T09:00:00Z"},
+            {"line": "Verdict:", "created_at": "2026-12-28T09:30:00Z"},
+            {"line": "Verdict:APPROVE @abcdef1 (round 1/2, example-model high)",
+             "created_at": "2026-12-28T09:45:00Z"},
             {"line": verdict_line(2, 2), "created_at": "2026-12-28T10:00:00Z"},
         ])
         result = evaluate_record(rec, ROLLOUT_AT, None)
-        self.assertEqual(result.unknowns, [])
-        self.assertEqual(_verdict_unknowns(rec["verdicts"]), [])
+        for index in (1, 2, 3):
+            self.assertIn(("Verdict", f"verdict entry {index} cannot be read"),
+                          result.unknowns)
+        self.assertNotIn(("Verdict", "verdict entry 4 cannot be read"), result.unknowns)
+        self.assertEqual(_verdict_unknowns(rec["verdicts"]),
+                         [("Verdict", f"verdict entry {index} cannot be read")
+                          for index in (1, 2, 3)])
 
     def test_unreadable_and_untimed_entry_reports_both(self) -> None:
         self.assertEqual(
@@ -866,20 +874,37 @@ class FirstLineTimeCheckTests(unittest.TestCase):
         self.assertIn("Plan-doc", result.flags)
 
     def test_plan_doc_time_uses_first_line(self) -> None:
+        late_doc = "https://linear.app/example-org/document/example-plan-late"
+        items = dict(self.items)
+        items[("document", "example-org", "example-plan-late")] = parse_utc(
+            "2026-12-28T10:00:00Z")
         body = GOOD_BODY.replace(
             f"Plan-doc: {DOC_URL}\n",
-            f"Plan-doc: https://example.com/not-linear\nPlan-doc: {DOC_URL}\n",
+            f"Plan-doc: https://example.com/not-linear\nPlan-doc: {late_doc}\n",
         ) + f"Cap+1: {NOTE_URL}\n"
-        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
-        # The invalid first line is flagged by the field check; the valid
-        # second line never feeds the time check, so no Plan-doc UNKNOWN.
+        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, items)
+        # The invalid first line is flagged by the field check; the late
+        # second line never feeds the time check, so no Plan-doc UNKNOWN
+        # and no late-document time flag.
         self.assertIn("Plan-doc", result.flags)
         self.assertFalse(any(field == "Plan-doc" for field, _ in result.unknowns))
+        self.assertFalse(any(field == "Plan-doc" and "not before first_commit_at" in rule
+                             for field, rule in result.rules))
 
     def test_cap_note_time_uses_first_line(self) -> None:
         body = GOOD_BODY + f"Cap+1: approved in chat\nCap+1: {NOTE_URL}\n"
-        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
+        rec = self.over_cap_record(
+            body=body,
+            verdicts=[{"line": verdict_line(3, 2), "created_at": "2026-12-28T10:00:00Z"}],
+        )
+        result = evaluate_record(rec, ROLLOUT_AT, self.items)
+        # The invalid first line is flagged by the field check; the second
+        # line's note is late for this verdict, but it never feeds the time
+        # check: no Cap+1 UNKNOWN and no late-note time flag.
+        self.assertIn("Cap+1", result.flags)
         self.assertFalse(any(field == "Cap+1" for field, _ in result.unknowns))
+        self.assertFalse(any(field == "Cap+1" and "not before the over-cap verdict" in rule
+                             for field, rule in result.rules))
 
     def test_other_ticket_cap_note_skips_time_check(self) -> None:
         body = GOOD_BODY + f"Cap+1: {self.OTHER_NOTE}\n"
@@ -966,6 +991,9 @@ class ReplayRobustnessTests(unittest.TestCase):
             code, out = run_main(argv)
             self.assertEqual(code, 0, argv)
             self.assertIn("error:", out, argv)
+            # _read_json turned the RecursionError into a ValueError; the
+            # catch-all in main would print "error: replay failed".
+            self.assertNotIn("error: replay failed", out, argv)
 
     def test_unexpected_error_exits_zero(self) -> None:
         with patch("scripts.pr_body_replay.evaluate_all",
@@ -1074,7 +1102,8 @@ class RecordRestampTests(unittest.TestCase):
         self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
 
     def test_record_restamp_bad_stamp_line_flags(self) -> None:
-        bad = f"Verdict: APPROVE @{self.SHA_C} (round 99/2 re-stamp, example-model high)"
+        bad = f"Verdict: APPROVE @{self.SHA_C} (round xx/2 re-stamp, example-model high)"
+        self.assertIsNone(parse_verdict(bad))
         entries = self.entries(self.SHA_C, **{"2": {"line": bad}})
         self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
 
@@ -1108,11 +1137,40 @@ class RecordRestampTests(unittest.TestCase):
             f"Re-stamp: {self.SHA_B}..{'d' * 40}")
         self.assert_stamp_record_fails(self.entries(self.SHA_C), body)
 
-    def test_record_restamp_empty_body_block_flags(self) -> None:
+    def test_record_restamp_unreadable_body_block_flags(self) -> None:
+        unreadable = f"Verdict: APPROVE @{self.SHA_C} (round xx/2 re-stamp, example-model high)"
+        self.assertIsNone(parse_verdict(unreadable))
         body = (GOOD_BODY
                 + f"Re-stamp: {self.SHA_B}..{self.SHA_C}\n"
-                + f"Verdict: APPROVE @{self.SHA_C} (round 99/2 re-stamp, example-model high)\n"
+                + unreadable + "\n"
                 + f"Re-stamp-Range: {self.SHA_B}..{self.SHA_C}\n")
+        rec = record(body=body, verdicts=self.entries(self.SHA_C))
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn("Cap+1", result.flags)
+
+    def test_record_restamp_later_base_approve_flags(self) -> None:
+        entries = self.entries(self.SHA_C,
+                               **{"1": {"created_at": "2026-12-28T13:00:00Z"}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_later_round_one_verdict_flags(self) -> None:
+        entries = self.entries(self.SHA_C,
+                               **{"0": {"created_at": "2026-12-28T13:00:00Z"}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_untimed_round_one_verdict_flags(self) -> None:
+        entries = self.entries(self.SHA_C, **{"0": {"created_at": None}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_body_range_start_differs_from_base_approve_flags(self) -> None:
+        entries = self.entries(self.SHA_C)
+        body = self.restamp_body(self.SHA_C, self.SHA_A)
+        self.assert_stamp_record_fails(entries, body)
+        rec = record(body=body, verdicts=entries)
+        self.assertIn("Cap+1", evaluate_record(rec, ROLLOUT_AT, None).flags)
+
+    def test_record_restamp_without_body_verdict_block_flags(self) -> None:
+        body = GOOD_BODY + f"Re-stamp: {self.SHA_B}..{self.SHA_C}\n"
         rec = record(body=body, verdicts=self.entries(self.SHA_C))
         result = evaluate_record(rec, ROLLOUT_AT, None)
         self.assertIn("Cap+1", result.flags)

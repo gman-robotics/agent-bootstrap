@@ -18,10 +18,11 @@ entry per line; blank lines and # comments are ignored; an `exact:` prefix
 makes the term case-sensitive, otherwise matching is case-insensitive.
 
 With --require-denylist, a defined SKILL_SANITIZE_DENYLIST that parses to
-zero terms exits 2 ("no denylist terms loaded"), as does a configured file
-source that loads no terms while the env variable is missing. A missing env
-variable with no other configured source prints a "warning: " line on
-stderr and still runs the structural pattern-only scan.
+zero terms exits 2 ("no denylist terms loaded") even when a file source
+supplies terms, as does a configured file source that loads no terms while
+the env variable is missing. A missing env variable with no other configured
+source prints a "warning: " line on stderr and still runs the structural
+pattern-only scan.
 
 Stdlib only. Exit codes: 0 clean, 1 findings, 2 usage/input error.
 """
@@ -255,13 +256,24 @@ def load_denylist(args: argparse.Namespace) -> tuple:
     env_file = os.environ.get("SKILL_SANITIZE_DENYLIST_FILE", "")
     if env_file:
         entries += denylist_file_entries(Path(env_file), required=True)
-    entries += re.split(r"[,\n]", os.environ.get("SKILL_SANITIZE_DENYLIST", ""))
-    patterns = denylist_patterns(entries)
-    if args.require_denylist and not patterns:
-        if not _missing_denylist_warning(env_missing, source_configured):
-            print("no denylist terms loaded", file=sys.stderr)
-            raise SystemExit(2)
+    env_entries = re.split(r"[,\n]", os.environ.get("SKILL_SANITIZE_DENYLIST", ""))
+    patterns = denylist_patterns(entries + env_entries)
+    if args.require_denylist:
+        _require_denylist_guard(env_missing, env_entries, patterns, source_configured)
     return patterns
+
+
+def _require_denylist_guard(
+    env_missing: bool, env_entries: list, patterns: tuple, source_configured: bool,
+) -> None:
+    """A set-but-empty env variable fails even when a file source has
+    terms: the operator set the secret and it parsed to nothing."""
+    if not env_missing and not denylist_patterns(env_entries):
+        print("no denylist terms loaded", file=sys.stderr)
+        raise SystemExit(2)
+    if not patterns and not _missing_denylist_warning(env_missing, source_configured):
+        print("no denylist terms loaded", file=sys.stderr)
+        raise SystemExit(2)
 
 
 def index_section(lines: list, name: str) -> list | None:

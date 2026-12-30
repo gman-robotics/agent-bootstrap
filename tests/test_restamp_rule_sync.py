@@ -23,14 +23,15 @@ AUDITOR_SKILL = REPO_ROOT / "skills" / "ops-trace-audit" / "SKILL.md"
 
 _HEADING = re.compile(r"^#{1,6}\s+Post-APPROVE re-stamp\s*$", re.M)
 _NEXT_HEADING = re.compile(r"^#{1,6}\s+", re.M)
-_CLAUSE = re.compile(r"^([1-4])\.\s+", re.M)
+_CLAUSE = re.compile(r"^(\d+)\.\s+", re.M)
 
 
 def restamp_clauses(text: str) -> list[str]:
-    """The four numbered clauses (1. to 4.) of the 'Post-APPROVE re-stamp'
-    section at any heading level. The section ends at the next heading of
-    any level; text after clause 4 (the code-support paragraph) is excluded.
-    Whitespace is collapsed."""
+    """The numbered clauses of the 'Post-APPROVE re-stamp' section at any
+    heading level. The section ends at the next heading of any level.
+    Every clause runs to the next numbered clause; the last clause stops
+    at the first blank line so a trailing code-support paragraph is
+    excluded. Whitespace is collapsed."""
     match = _HEADING.search(text)
     if match is None:
         return []
@@ -42,11 +43,9 @@ def restamp_clauses(text: str) -> list[str]:
     for index, start in enumerate(starts):
         if index + 1 < len(starts):
             end = starts[index + 1].start()
-        elif start.group(1) == "4":
+        else:
             tail = re.search(r"^\s*$", section[start.end():], re.M)
             end = start.end() + tail.start() if tail else len(section)
-        else:
-            end = len(section)
         chunk = section[start.end():end]
         clauses.append(" ".join(chunk.split()))
     return clauses
@@ -79,6 +78,18 @@ class RestampClauseHelperTests(unittest.TestCase):
         self.assertEqual(restamp_clauses(text), ["Clause."])
         self.assertEqual(restamp_clauses("## Other\n\n1. Not a clause here.\n"), [])
 
+    def test_added_fifth_clause_after_blank_line_is_seen(self) -> None:
+        base = ("## Post-APPROVE re-stamp\n\n"
+                "1. One.\n2. Two.\n3. Three.\n4. Four.\n\n"
+                "Code support paragraph.\n")
+        extended = base.replace("Code support paragraph.\n",
+                                "5. Five.\n\nCode support paragraph.\n")
+        self.assertEqual(len(restamp_clauses(base)), 4)
+        clauses = restamp_clauses(extended)
+        self.assertEqual(len(clauses), 5)
+        self.assertEqual(clauses[4], "Five.")
+        self.assertNotEqual(restamp_clauses(base), clauses)
+
 
 class RestampCopySyncTests(unittest.TestCase):
     def test_three_restamp_copies_match(self) -> None:
@@ -89,10 +100,12 @@ class RestampCopySyncTests(unittest.TestCase):
                              canonical, path.name)
 
     def test_skill_copies_link_canonical_section(self) -> None:
+        reference = re.compile(
+            r"docs/shared/review-autonomy-policy\.md"
+            r"(?:#post-approve-re-stamp|\S*\s*\([^)]*Post-APPROVE re-stamp)")
         for path in (ADVERSARIAL_SKILL, PCRW_SKILL):
             text = path.read_text(encoding="utf-8")
-            self.assertIn("docs/shared/review-autonomy-policy.md", text, path.name)
-            self.assertIn("Post-APPROVE re-stamp", text, path.name)
+            self.assertIsNotNone(reference.search(text), path.name)
 
     def test_no_pending_support_note(self) -> None:
         for path in (POLICY_DOC, ADVERSARIAL_SKILL, PCRW_SKILL):

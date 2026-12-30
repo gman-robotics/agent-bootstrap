@@ -173,6 +173,19 @@ def is_restamp(text: str) -> bool:
     return match is not None and match["suffix"].strip().lower() == RESTAMP_MARKER
 
 
+def _long_digits(text: str) -> bool:
+    """True when a digit run exceeds int()'s conversion limit; a real
+    round or cap never has more than a few digits."""
+    return any(len(digits) > 100 for digits in re.findall(r"\d+", text))
+
+
+def _restamp_verdict(text: str) -> Verdict | None:
+    """parse_verdict with the overlong-digit guard."""
+    if _long_digits(text):
+        return None
+    return parse_verdict(text)
+
+
 def restamp_shape_errors(text: str) -> list[str]:
     """Empty when is_restamp is false. Otherwise: parsed 2/2 verdict,
     40-hex head, exactly one Re-stamp-Range whose end equals the head and
@@ -180,7 +193,7 @@ def restamp_shape_errors(text: str) -> list[str]:
     if not is_restamp(text):
         return []
     errors: list[str] = []
-    verdict = parse_verdict(text)
+    verdict = _restamp_verdict(text)
     if verdict is None:
         return ["re-stamp first line does not parse as a verdict"]
     if (verdict.round, verdict.cap) != (2, 2):
@@ -204,11 +217,12 @@ def lint_restamp(text: str) -> list[str]:
     errors = restamp_shape_errors(text)
     if not is_restamp(text):
         return errors
-    verdict = parse_verdict(text)
-    if verdict is not None:
-        problem = _independence_problem(text, verdict.model)
-        if problem is not None:
-            errors.append(f"{problem[0]}: {problem[1]}")
+    verdict = _restamp_verdict(text)
+    if verdict is None:
+        return errors
+    problem = _independence_problem(text, verdict.model)
+    if problem is not None:
+        errors.append(f"{problem[0]}: {problem[1]}")
     return errors + lint_close_out(text)
 
 
@@ -1050,7 +1064,7 @@ def _restamp_single_status(
     verdict: Verdict, comment: dict, base: list[tuple[Verdict, dict]], head: str, cap: int,
     requested: bool, ignored_markers: list[dict] | None, approve_on_current: bool,
 ) -> tuple[str, int]:
-    if ignored_markers or _restamp_record_invalid(comment, base, approve_on_current):
+    if ignored_markers or _restamp_record_invalid(verdict, comment, base, approve_on_current):
         return "restamp_invalid", cap
     if verdict.decision == "REVISE" or requested:
         return "restamp_escalate", cap
@@ -1101,39 +1115,64 @@ def _restamp_grant_status(
 ) -> tuple[str, int]:
     history = [v for v, _c in counted]
     reviewed = unique_reviewed_shas(history)
-    approves = [v for v in history if v.decision == "APPROVE" and (v.round, v.cap) == (2, 2)]
-    ok = _restamp_grant_ok(policy, history, reviewed, approves, head, cap, approve_on_current)
+    full_round = [v for v in history if (v.round, v.cap) == (2, 2)]
+    approves = [v for v in full_round if v.decision == "APPROVE"]
+    ok = (len(full_round) == 1
+          and _restamp_grant_ok(policy, history, reviewed, approves, head, cap,
+                                approve_on_current))
     return ("ok", 2) if ok else ("restamp_refused", cap)
 
 
+def _restamp_base_shape_ok(stamp_head: str, base: list[tuple[Verdict, dict]]) -> bool:
+    """One 1/2 verdict and one APPROVE 2/2 on two distinct SHAs; the
+    re-stamp head must be neither of them."""
+    if len(base) != 2:
+        return False
+    first_round = [v for v, _c in base if (v.round, v.cap) == (1, 2)]
+    approves = [v for v, _c in base
+                if v.decision == "APPROVE" and (v.round, v.cap) == (2, 2)]
+    if len(first_round) != 1 or len(approves) != 1:
+        return False
+    shas = [v.sha for v, _c in base] + [stamp_head]
+    return all(not same_sha(a, b)
+               for index, a in enumerate(shas) for b in shas[index + 1:])
+
+
+def _restamp_range_start_ok(body: str, approves: list[Verdict]) -> bool:
+    ranges = RESTAMP_RANGE_RE.findall(body)
+    return not (len(ranges) == 1 and ranges[0][0] != approves[0].sha)
+
+
 def _restamp_record_invalid(
-    comment: dict, base: list[tuple[Verdict, dict]], approve_on_current: bool,
+    verdict: Verdict, comment: dict, base: list[tuple[Verdict, dict]],
+    approve_on_current: bool,
 ) -> bool:
-    """A lint error, a missing single base APPROVE 2/2 on the current PR, a
-    range start that differs from that APPROVE, or an extra verdict outside
-    the two base rounds."""
+    """A lint error, a base that is not one 1/2 plus one APPROVE 2/2 on two
+    distinct SHAs with a new re-stamp head, a missing base APPROVE on the
+    current PR, or a range start that differs from that APPROVE."""
     if lint_restamp(comment.get("body", "")):
+        return True
+    if not approve_on_current or not _restamp_base_shape_ok(verdict.sha, base):
         return True
     approves = [v for v, _c in base
                 if v.decision == "APPROVE" and (v.round, v.cap) == (2, 2)]
-    if len(approves) != 1 or len(base) != 2 or not approve_on_current:
-        return True
-    ranges = RESTAMP_RANGE_RE.findall(comment.get("body", ""))
-    return len(ranges) == 1 and ranges[0][0] != approves[0].sha
+    return not _restamp_range_start_ok(comment.get("body", ""), approves)
 
 
-def _ignored_restamp_markers(comments: list[dict], policy: dict) -> list[dict]:
-    """Re-stamp comments from a verdict author that the count ignores."""
+def _ignored_restamp_markers(
+    comments: list[dict], policy: dict, counted: list[tuple[Verdict, dict]],
+) -> list[dict]:
+    """Re-stamp comments from a verdict author that the count ignores,
+    including a comment dropped for a reused review session."""
+    counted_ids = {id(comment) for _verdict, comment in counted}
     markers = []
     for comment in comments:
-        body = comment.get("body", "")
-        if not is_restamp(body):
+        if not is_restamp(comment.get("body", "")):
             continue
         login = _comment_login(comment)
         if login is None or login.strip().lower() not in _verdict_author_set(policy):
             continue
-        verdict, _reason = classify_verdict_comment(comment, policy)
-        if verdict is None:
+        if id(comment) not in counted_ids:
             markers.append(comment)
     return markers
 
@@ -1235,10 +1274,12 @@ def _standard_round(
 
 
 def _approve_on_current(counted: list[tuple[Verdict, dict]], data: dict) -> bool:
-    """True when a counted APPROVE 2/2 comment sits on the current PR."""
+    """True when the base APPROVE 2/2 comment sits on the current PR.
+    A re-stamp comment never satisfies this check by itself."""
     current_ids = {id(c) for c in data.get("comments", [])}
     return any(
         v.decision == "APPROVE" and (v.round, v.cap) == (2, 2) and id(c) in current_ids
+        and not is_restamp(c.get("body", ""))
         for v, c in counted
     )
 
@@ -1251,7 +1292,7 @@ def _round_decision(
     counted, warnings = _counted_comments(sources, policy)
     for warning in warnings:
         print(warning, file=sys.stderr)
-    ignored = _ignored_restamp_markers(sources, policy)
+    ignored = _ignored_restamp_markers(sources, policy, counted)
     requested = getattr(args, "restamp", False)
     if requested or any(is_restamp(c.get("body", "")) for _v, c in counted) or ignored:
         status, round_no = restamp_status(
@@ -1311,8 +1352,12 @@ def _cmd_format(policy: dict, args: argparse.Namespace) -> int:
 
 
 def _cmd_lint(policy: dict, args: argparse.Namespace) -> int:
-    errors = (lint_verdict(policy, args.text) + lint_independence(policy, args.text)
-              + lint_close_out(args.text) + restamp_shape_errors(args.text))
+    if (is_restamp(args.text) and _restamp_verdict(args.text) is None
+            and _long_digits(_first_verdict_line(args.text))):
+        errors = restamp_shape_errors(args.text)
+    else:
+        errors = (lint_verdict(policy, args.text) + lint_independence(policy, args.text)
+                  + lint_close_out(args.text) + restamp_shape_errors(args.text))
     for err in errors:
         print(err, file=sys.stderr)
     return 1 if errors else 0

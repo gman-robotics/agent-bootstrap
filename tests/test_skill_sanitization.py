@@ -429,6 +429,20 @@ class DenylistLoadingTests(unittest.TestCase):
             css.load_denylist(args)
         self.assertEqual(caught.exception.code, 2)
 
+    def test_require_denylist_empty_env_fails_even_with_file_terms(self) -> None:
+        extra = self.root / "extra.txt"
+        extra.write_text("fakebot\n", encoding="utf-8")
+        self._patch_env("SKILL_SANITIZE_DENYLIST", "")
+        args = css.parse_args(
+            ["--root", str(self.root), "--require-denylist", "--denylist", str(extra)]
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            css.load_denylist(args)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("no denylist terms loaded", err.getvalue())
+        self.assertNotIn("warning:", err.getvalue())
+
     def test_require_denylist_uses_file_terms_when_env_missing(self) -> None:
         extra = self.root / "extra.txt"
         extra.write_text("fakebot\n", encoding="utf-8")
@@ -978,6 +992,13 @@ class RequireDenylistCliTests(unittest.TestCase):
         result = self.check(None, "--require-denylist")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("no denylist terms loaded", result.stderr)
+
+    def test_empty_env_with_default_file_terms_exits_two(self) -> None:
+        (self.root / css.DEFAULT_DENYLIST_NAME).write_text("fakebot\n", encoding="utf-8")
+        result = self.check({"SKILL_SANITIZE_DENYLIST": ""}, "--require-denylist")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no denylist terms loaded", result.stderr)
+        self.assertNotIn("warning:", result.stderr)
 
     def test_without_require_denylist_missing_env_has_no_warning(self) -> None:
         result = self.check()

@@ -207,6 +207,14 @@ def _safe_pair(first: str, second: str) -> tuple[int, int] | None:
     return int(first), int(second)
 
 
+def _safe_verdict(text: str):
+    """parse_verdict with the overlong-digit guard; int() raises on very
+    long digit strings, so such a line reads as unparseable."""
+    if any(len(digits) > 100 for digits in re.findall(r"\d+", text)):
+        return None
+    return parse_verdict(text)
+
+
 def _line_round(text: str) -> tuple[int, int] | None:
     match = _REVIEW_ROUND.match(text)
     if match:
@@ -215,9 +223,7 @@ def _line_round(text: str) -> tuple[int, int] | None:
     if verdict_match:
         # int() raises on very long digit strings (Python's conversion limit);
         # a real round or cap never has more than a few digits.
-        if any(len(digits) > 100 for digits in re.findall(r"\d+", verdict_match.group(1))):
-            return None
-        verdict = parse_verdict(verdict_match.group(1))
+        verdict = _safe_verdict(verdict_match.group(1))
         if verdict is not None:
             return verdict.round, verdict.cap
     return None
@@ -357,7 +363,7 @@ def _restamp_block_flags(blocks: list[str]) -> list[FieldFlag]:
     for block in blocks:
         if lint_restamp(block):
             flags.append(FieldFlag("Cap+1", RESTAMP_LINT_RULE))
-        verdict = parse_verdict(block)
+        verdict = _safe_verdict(block)
         if verdict is not None and verdict.decision == "REVISE":
             flags.append(FieldFlag("Cap+1", RESTAMP_REVISE_RULE))
     return flags
@@ -366,7 +372,7 @@ def _restamp_block_flags(blocks: list[str]) -> list[FieldFlag]:
 def _restamp_line_matches(value: str, blocks: list[str]) -> bool:
     """True when the Re-stamp value equals one block's approved..head pair."""
     for block in blocks:
-        verdict = parse_verdict(block)
+        verdict = _safe_verdict(block)
         ranges = RESTAMP_RANGE_RE.findall(block)
         if verdict is not None and len(ranges) == 1:
             if value == f"{ranges[0][0]}..{verdict.sha}":
