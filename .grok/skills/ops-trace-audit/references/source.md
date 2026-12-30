@@ -1,7 +1,7 @@
 ---
 name: ops-trace-audit
 description: "Ground-truth sweep of claimed agent actions by an ops auditor. Scatter to gather claims from live systems, gather to score each claim against artifacts, deepen only on misses. Report misses and volume counts to the coordinator. Never assign work, implement, merge, or blast a group."
-version: 1.0.0
+version: 1.0.1
 ---
 
 # ops-trace-audit
@@ -49,6 +49,10 @@ Report counts so `<coordinator>` can tighten cadence. Do not invent a second sch
 4. **Score each claim:** pass (live artifact matches), miss (claim does not match live state), unverifiable (no artifact after asking).
 5. **Report findings only to `<coordinator>`.** List: claim, expected, actual, who, and what they said when asked. Include counts (claims, misses, unverifiable, one-to-ones) and name the round (scatter / gather / deepen). No root-cause analysis; `<coordinator>` owns root cause and prevention. Stay quiet if nothing was claimed and nothing missed.
 6. **Friction and load signals** (facts, not a hire): ping-pong handoffs, missing envelopes, two writers on one wiki page, gated implementation that skipped the plan and review pair, idle versus stacked specialists, sweep cadence too slow for the volume.
+
+## Post-APPROVE re-stamp monitoring
+
+Canonical rule: `docs/shared/review-autonomy-policy.md#post-approve-re-stamp`. On each sweep, `<auditor>` finds the re-stamp verdicts in the window. For each one, record the diff size of the reviewed range, the files touched, and any revert within 7 days of merge. Include these facts in the report to `<coordinator>`. Set no numeric limit.
 
 ## Black-box QA boundary
 

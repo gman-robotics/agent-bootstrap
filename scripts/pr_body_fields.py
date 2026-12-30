@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Process-field rules for PR bodies (GMA-783). Report-only helpers; stdlib only.
 
-Fields: Plan-doc, Lesson, Cap+1, Tom-decision. Field lines come from
+Fields: Plan-doc, Lesson, Cap+1, Tom-decision, Re-stamp. Field lines come from
 countable visible Markdown lines (scripts/markdown_sections.py); quoted
 lines never supply a field. Card ids are scanned on all countable visible
 lines, including quoted lines and inline code, after URLs are removed.
+Re-stamp findings report under the Cap+1 field name.
 """
 
 from __future__ import annotations
@@ -15,14 +16,19 @@ from urllib.parse import SplitResult, urlsplit
 
 try:
     from scripts import markdown_sections as md
-    from scripts.review_policy import parse_verdict
+    from scripts.review_policy import (
+        RESTAMP_RANGE_RE,
+        is_restamp,
+        lint_restamp,
+        parse_verdict,
+    )
 except ModuleNotFoundError as err:  # run as `python3 scripts/pr_body_fields.py`
     if err.name != "scripts":
         raise
     import markdown_sections as md
-    from review_policy import parse_verdict
+    from review_policy import RESTAMP_RANGE_RE, is_restamp, lint_restamp, parse_verdict
 
-FIELDS = ("Plan-doc", "Lesson", "Cap+1", "Tom-decision")
+FIELDS = ("Plan-doc", "Lesson", "Cap+1", "Tom-decision", "Re-stamp")
 _LABELS = {field.lower(): field for field in FIELDS}
 
 _FIELD_LINE = re.compile(r"^\s*(?:[-*]\s+)?([A-Za-z0-9+-]+):[ \t]*(.*)$")
@@ -49,6 +55,19 @@ TOM_MISSING_RULE = (
     "missing Tom decision comment link (Tom-decision) for each distinct card id "
     "cited in the body"
 )
+RESTAMP_MISSING_BLOCK_RULE = (
+    "Cap+1: Re-stamp line needs the copied re-stamp verdict block in the body"
+)
+RESTAMP_MISSING_LINE_RULE = (
+    "Cap+1: re-stamp verdict block needs a Re-stamp: <approved40>..<head40> line"
+)
+RESTAMP_DUP_LINE_RULE = "Cap+1: only one Re-stamp: line is allowed"
+RESTAMP_SECOND_BLOCK_RULE = "Cap+1: a second re-stamp must stop and escalate"
+RESTAMP_RANGE_MISMATCH_RULE = (
+    "Cap+1: Re-stamp range must match the re-stamp verdict's approved and head SHAs"
+)
+RESTAMP_LINT_RULE = "Cap+1: the re-stamp verdict block is invalid for a re-stamp"
+RESTAMP_REVISE_RULE = "Cap+1: a REVISE re-stamp must stop and escalate"
 
 
 @dataclass(frozen=True)
@@ -188,6 +207,14 @@ def _safe_pair(first: str, second: str) -> tuple[int, int] | None:
     return int(first), int(second)
 
 
+def _safe_verdict(text: str):
+    """parse_verdict with the overlong-digit guard; int() raises on very
+    long digit strings, so such a line reads as unparseable."""
+    if any(len(digits) > 100 for digits in re.findall(r"\d+", text)):
+        return None
+    return parse_verdict(text)
+
+
 def _line_round(text: str) -> tuple[int, int] | None:
     match = _REVIEW_ROUND.match(text)
     if match:
@@ -196,9 +223,7 @@ def _line_round(text: str) -> tuple[int, int] | None:
     if verdict_match:
         # int() raises on very long digit strings (Python's conversion limit);
         # a real round or cap never has more than a few digits.
-        if any(len(digits) > 100 for digits in re.findall(r"\d+", verdict_match.group(1))):
-            return None
-        verdict = parse_verdict(verdict_match.group(1))
+        verdict = _safe_verdict(verdict_match.group(1))
         if verdict is not None:
             return verdict.round, verdict.cap
     return None
@@ -295,6 +320,91 @@ def _tom_flags(pairs: list[tuple[str, str]], ids: set[str]) -> list[FieldFlag]:
     return flags
 
 
+def _block_end(text: str) -> bool:
+    """Only a verdict line, Review-round line, heading, or a FIELDS-label
+    line ends a re-stamp block; other label lines (independence labels,
+    Re-stamp-Range) stay inside the copied comment."""
+    match = _FIELD_LINE.match(text)
+    return bool(
+        _VERDICT_LINE.match(text)
+        or _REVIEW_ROUND.match(text)
+        or text.lstrip().startswith("#")
+        or (match is not None and match.group(1).lower() in _LABELS)
+    )
+
+
+def _restamp_blocks(body: str) -> list[str]:
+    """Visible non-quoted lines from each re-stamp verdict line up to the
+    next verdict line, Review-round line, FIELDS-label line, or heading.
+    The first line loses its bullet and indent."""
+    blocks: list[list[str]] = []
+    current: list[str] | None = None
+    for line in md.countable(md.visible(md.scan(body))):
+        if line.quoted:
+            continue
+        match = _VERDICT_LINE.match(line.text)
+        if match and is_restamp(match.group(1)):
+            current = [match.group(1).strip()]
+            blocks.append(current)
+            continue
+        if current is None:
+            continue
+        if _block_end(line.text):
+            current = None
+            continue
+        current.append(line.text)
+    return ["\n".join(block) for block in blocks]
+
+
+def _restamp_block_flags(blocks: list[str]) -> list[FieldFlag]:
+    flags: list[FieldFlag] = []
+    if len(blocks) > 1:
+        flags.append(FieldFlag("Cap+1", RESTAMP_SECOND_BLOCK_RULE))
+    for block in blocks:
+        if lint_restamp(block):
+            flags.append(FieldFlag("Cap+1", RESTAMP_LINT_RULE))
+        verdict = _safe_verdict(block)
+        if verdict is not None and verdict.decision == "REVISE":
+            flags.append(FieldFlag("Cap+1", RESTAMP_REVISE_RULE))
+    return flags
+
+
+def _restamp_line_matches(value: str, blocks: list[str]) -> bool:
+    """True when the Re-stamp value equals one block's approved..head pair."""
+    for block in blocks:
+        verdict = _safe_verdict(block)
+        ranges = RESTAMP_RANGE_RE.findall(block)
+        if verdict is not None and len(ranges) == 1:
+            if value == f"{ranges[0][0]}..{verdict.sha}":
+                return True
+    return False
+
+
+def _restamp_presence_flags(values: list[str], blocks: list[str]) -> list[FieldFlag]:
+    flags: list[FieldFlag] = []
+    if values and not blocks:
+        flags.append(FieldFlag("Cap+1", RESTAMP_MISSING_BLOCK_RULE))
+    if blocks and not values:
+        flags.append(FieldFlag("Cap+1", RESTAMP_MISSING_LINE_RULE))
+    if len(values) > 1:
+        flags.append(FieldFlag("Cap+1", RESTAMP_DUP_LINE_RULE))
+    return flags
+
+
+def _restamp_flags(body: str, pairs: list[tuple[str, str]]) -> list[FieldFlag]:
+    """Runs only when a Re-stamp line or a re-stamp block exists. Every flag
+    uses field Cap+1 and fixed text that never quotes body text."""
+    values = [value for label, value in pairs if label == "Re-stamp"]
+    blocks = _restamp_blocks(body)
+    if not values and not blocks:
+        return []
+    flags = _restamp_presence_flags(values, blocks)
+    flags.extend(_restamp_block_flags(blocks))
+    if values and blocks and not _restamp_line_matches(values[0], blocks):
+        flags.append(FieldFlag("Cap+1", RESTAMP_RANGE_MISMATCH_RULE))
+    return flags
+
+
 def check_fields(
     body: str,
     *,
@@ -307,21 +417,21 @@ def check_fields(
 
     Finding order is stable: duplicate-line warnings first (Plan-doc, Lesson,
     Cap+1), then field checks in FIELDS order (Plan-doc, Lesson, Cap+1,
-    Tom-decision). Every rule text names its field and never quotes body text.
-    An empty body keeps its single warning in the advisory check_body; here an
-    explicit round (a replay record verdict) still applies its Cap+1 check.
+    Tom-decision), then re-stamp findings under Cap+1. Every rule text names
+    its field and never quotes body text. An empty body keeps its single
+    warning in the advisory check_body; here an empty body with
+    require_forward flags missing Plan-doc and Lesson.
     """
-    empty = not body.strip()
     pairs = field_lines(body)
     if round_no is None and cap is None:
         round_no, cap, _ = body_round(body)
     if ticket is None:
         ticket = body_ticket(body)
-    flags = [] if empty else _duplicate_flags(pairs, require_forward)
-    if require_forward and not empty:
+    flags = _duplicate_flags(pairs, require_forward)
+    if require_forward:
         flags.extend(_single_field_flags(pairs, "Plan-doc", plan_doc_ok, PLAN_DOC_RULE))
         flags.extend(_single_field_flags(pairs, "Lesson", lesson_ok, LESSON_RULE))
     flags.extend(_cap_flags(pairs, cap_plus_one_required(round_no, cap), ticket))
-    if not empty:
-        flags.extend(_tom_flags(pairs, card_ids(body)))
+    flags.extend(_tom_flags(pairs, card_ids(body)))
+    flags.extend(_restamp_flags(body, pairs))
     return flags

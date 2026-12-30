@@ -24,6 +24,7 @@
     "merge-approved-pr": "morgan",
     "system-install-pinned": "morgan",
     "review-cap-plus-one": "morgan",
+    "post-approve-restamp": "self",
     "merge-docs-only-final-revise-no-must-fix": "morgan",
     "clear-defaults": "morgan",
     "prod-migration": "tom",

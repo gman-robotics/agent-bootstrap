@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -118,6 +119,43 @@ Lesson: https://example.com/lessons/example-lesson
             code = main()
         self.assertEqual(code, 0)
         self.assertIn("SUMMARY records=5", buf.getvalue())
+
+
+class DirectExecutionTests(unittest.TestCase):
+    """A9: `python3 scripts/<name>.py` works without the scripts package on
+    sys.path (no PYTHONPATH), exercising the ModuleNotFoundError fallbacks."""
+
+    def run_script(self, script: str, args: list[str], env_extra: dict) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env.update(env_extra)
+        return subprocess.run(
+            [sys.executable, script, *args],
+            cwd=REPO_ROOT, env=env, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=60,
+        )
+
+    def test_direct_live_run_uses_import_fallbacks(self) -> None:
+        proc = self.run_script(
+            "scripts/advisory_pr_body_format.py", [], {"PR_BODY": "Tier: T9"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("is not a policy tier", proc.stdout)
+        self.assertIn("Missing `Plan-doc:`", proc.stdout)
+
+    def test_direct_replay_run_uses_import_fallbacks(self) -> None:
+        proc = self.run_script(
+            "scripts/advisory_pr_body_format.py",
+            ["--replay", "tests/fixtures/pr_body_replay/synthetic.json"], {})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("SUMMARY records=5", proc.stdout)
+
+    def test_direct_fields_and_replay_modules(self) -> None:
+        fields = self.run_script("scripts/pr_body_fields.py", [], {})
+        self.assertEqual(fields.returncode, 0, fields.stderr)
+        replay = self.run_script(
+            "scripts/pr_body_replay.py",
+            ["--replay", "tests/fixtures/pr_body_replay/synthetic.json"], {})
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertIn("SUMMARY records=5", replay.stdout)
 
 
 if __name__ == "__main__":

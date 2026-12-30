@@ -1,7 +1,7 @@
 ---
 name: adversarial-review
 description: "Cross-model-family adversarial challenge for plans and non-trivial implementations before the next phase starts. Verdicts are APPROVE or REVISE under the review autonomy policy. Repeated must-fix classes close only with a mechanical check. Agent, harness, or verb changes also need black-box cases actually run."
-version: 1.0.0
+version: 1.0.1
 ---
 
 # adversarial-review
@@ -85,7 +85,7 @@ Canonical text: `docs/shared/review-autonomy-policy.md` (`## Post-APPROVE re-sta
 3. The re-review must check that diff at the exact head SHA and record it in the verdict comment: exact head SHA, reviewed diff range, independence labels, and the locked close-out phrase. Merge approval authority does not change. If the re-review returns `REVISE`, or a second re-stamp is needed, stop and escalate to `<coordinator>`.
 4. `<auditor>` monitors re-stamp diff size, files touched, and 7-day reverts.
 
-**Pending code support:** `scripts/review_policy.py` (`check-round`) and `scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp action. Until that code support lands, existing `check-round` output still governs mechanically.
+Code support: use `check-round --restamp` and `format-verdict --restamp-from <approved-sha>`; see the canonical section for the format.
 
 ## Coordinator enforcement
 

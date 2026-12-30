@@ -91,17 +91,29 @@ class PlanDocTests(unittest.TestCase):
         self.assertEqual(flag_fields(findings), ["Plan-doc", "Lesson"])
         self.assertTrue(any("Duplicate" in finding.rule for finding in findings))
 
-    def test_empty_body_has_no_field_findings(self) -> None:
-        self.assertEqual(check_fields(""), [])
-        self.assertEqual(check_fields("  \n"), [])
-
-    def test_empty_body_with_explicit_over_cap_round_flags_cap(self) -> None:
+    def test_empty_body_flags_plan_doc_and_lesson(self) -> None:
         for body in ("", "  \n"):
-            flags = check_fields(body, round_no=3, cap=2)
-            self.assertEqual([finding.rule for finding in flags], [CAP_MISSING_RULE], body)
+            findings = check_fields(body)
+            self.assertEqual(flag_fields(findings), ["Plan-doc", "Lesson"], body)
+            self.assertEqual(
+                [finding.rule for finding in findings],
+                [
+                    "Missing `Plan-doc:` line; " + PLAN_DOC_RULE,
+                    "Missing `Lesson:` line; " + LESSON_RULE,
+                ],
+                body,
+            )
 
-    def test_empty_body_with_explicit_under_cap_round_has_no_findings(self) -> None:
-        self.assertEqual(check_fields("", round_no=1, cap=2), [])
+    def test_empty_body_over_cap_flags_forward_fields_and_cap(self) -> None:
+        for body in ("", "  \n"):
+            findings = check_fields(body, round_no=3, cap=2)
+            self.assertEqual(flag_fields(findings), ["Plan-doc", "Lesson", "Cap+1"], body)
+            self.assertIn(CAP_MISSING_RULE, [finding.rule for finding in findings], body)
+
+    def test_empty_body_without_forward_has_no_findings(self) -> None:
+        for body in ("", "  \n"):
+            self.assertEqual(check_fields(body, require_forward=False), [], body)
+            self.assertEqual(check_fields(body, require_forward=False, round_no=1, cap=2), [], body)
 
 
 class LessonTests(unittest.TestCase):
@@ -664,6 +676,116 @@ class TemplateExampleTests(unittest.TestCase):
             self.assertIn("outside this comment", text, path.name)
 
 
+class RestampFieldTests(unittest.TestCase):
+    """C4: Re-stamp line plus copied re-stamp verdict block; flags use Cap+1."""
+
+    SHA_A = "a" * 40
+    SHA_B = "b" * 40
+    SHA_C = "c" * 40
+    PHRASE = "APPROVE — CoS may merge"
+
+    def block(self, head: str, approved: str, decision: str = "APPROVE",
+              phrase: bool = True) -> str:
+        text = (
+            f"Verdict: {decision} @{head} (round 2/2 re-stamp, example-model high)\n"
+            f"Re-stamp-Range: {approved}..{head}\n"
+            "Implementer-Model: other-model\n"
+            "Implementer-Session: impl-stamp-1\n"
+            "Review-Session: rev-stamp-1\n"
+        )
+        if decision == "APPROVE" and phrase:
+            text += f"\n{self.PHRASE}\n"
+        return text
+
+    def body(self, head: str, approved: str, **kwargs) -> str:
+        return (
+            f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+            f"Re-stamp: {approved}..{head}\n"
+            + self.block(head, approved, **kwargs)
+        )
+
+    def test_valid_restamp_has_no_flags(self) -> None:
+        self.assertEqual(check_fields(self.body(self.SHA_B, self.SHA_A)), [])
+
+    def test_restamp_does_not_exempt_three_of_two(self) -> None:
+        body = self.body(self.SHA_B, self.SHA_A) + "Review-round: 3/2\n"
+        findings = check_fields(body)
+        self.assertIn(CAP_MISSING_RULE, [f.rule for f in findings])
+
+    def test_restamp_without_block_flags(self) -> None:
+        body = f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\nRe-stamp: {self.SHA_A}..{self.SHA_B}\n"
+        findings = check_fields(body)
+        self.assertEqual(flag_fields(findings), ["Cap+1"])
+
+    def test_restamp_without_line_flags(self) -> None:
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                + self.block(self.SHA_B, self.SHA_A))
+        findings = check_fields(body)
+        self.assertEqual(flag_fields(findings), ["Cap+1"])
+        self.assertTrue(any("Re-stamp:" in f.rule for f in findings))
+
+    def test_duplicate_restamp_line_flags(self) -> None:
+        body = (self.body(self.SHA_B, self.SHA_A)
+                + f"Re-stamp: {self.SHA_A}..{self.SHA_B}\n")
+        findings = check_fields(body)
+        self.assertIn("Cap+1", flag_fields(findings))
+        self.assertTrue(any("only one Re-stamp:" in f.rule for f in findings))
+
+    def test_restamp_range_mismatch_flags(self) -> None:
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                f"Re-stamp: {self.SHA_C}..{self.SHA_B}\n"
+                + self.block(self.SHA_B, self.SHA_A))
+        findings = check_fields(body)
+        self.assertIn("Cap+1", flag_fields(findings))
+        self.assertTrue(any("range" in f.rule for f in findings))
+
+    def test_restamp_missing_close_out_flags(self) -> None:
+        body = self.body(self.SHA_B, self.SHA_A, phrase=False)
+        findings = check_fields(body)
+        self.assertIn("Cap+1", flag_fields(findings))
+
+    def test_restamp_revise_flags_escalation(self) -> None:
+        body = self.body(self.SHA_B, self.SHA_A, decision="REVISE")
+        findings = check_fields(body)
+        self.assertIn("Cap+1", flag_fields(findings))
+        self.assertTrue(any("REVISE" in f.rule for f in findings))
+
+    def test_second_restamp_flags_escalation(self) -> None:
+        body = (self.body(self.SHA_B, self.SHA_A)
+                + self.block(self.SHA_C, self.SHA_B))
+        findings = check_fields(body)
+        self.assertIn("Cap+1", flag_fields(findings))
+        self.assertTrue(any("second re-stamp" in f.rule for f in findings))
+
+    def test_quoted_invalid_restamp_is_ignored(self) -> None:
+        invalid = self.body(self.SHA_B, self.SHA_A, phrase=False)
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                + "".join(f"> {line}\n" for line in invalid.splitlines()[2:]))
+        self.assertEqual(check_fields(body), [])
+
+    def test_restamp_rule_never_quotes_body(self) -> None:
+        marker = "sentinel-body-text-42"
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                f"Re-stamp: {marker}\n"
+                f"Verdict: APPROVE @{self.SHA_B} (round 2/2 re-stamp, example-model high)\n"
+                f"Re-stamp-Range: {self.SHA_A}..{self.SHA_B} {marker}\n")
+        findings = check_fields(body)
+        self.assertTrue(findings)
+        for finding in findings:
+            self.assertNotIn(marker, finding.rule)
+            self.assertIn("Cap+1", finding.rule)
+
+    def test_overlong_restamp_round_flags_without_crash(self) -> None:
+        huge = "9" * 5000
+        body = (f"Plan-doc: {DOC_URL}\nLesson: {LESSON_URL}\n"
+                f"Re-stamp: {self.SHA_A}..{self.SHA_B}\n"
+                f"Verdict: APPROVE @{self.SHA_B} (round {huge}/2 re-stamp, example-model high)\n"
+                f"Re-stamp-Range: {self.SHA_A}..{self.SHA_B}\n")
+        findings = check_fields(body)
+        self.assertTrue(findings)
+        self.assertEqual(flag_fields(findings), ["Cap+1"])
+
+
 class FixturePiiScanTests(unittest.TestCase):
     EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
     PHONE = re.compile(r"\+?\d{1,3}[ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}")
@@ -673,6 +795,10 @@ class FixturePiiScanTests(unittest.TestCase):
     )
     NAMES = ("tom", "ginter", "morgan", "wren", "bo ", "rook", "dex")
 
+    def _name_scan_text(self, text: str) -> str:
+        """The `Tom-decision:` field label is not a person's name."""
+        return text.lower().replace("tom-decision:", "")
+
     def test_replay_fixtures_have_no_pii(self) -> None:
         files = sorted(FIXTURES.glob("*.json"))
         self.assertTrue(files)
@@ -681,7 +807,7 @@ class FixturePiiScanTests(unittest.TestCase):
             self.assertIsNone(self.EMAIL.search(text), path.name)
             self.assertIsNone(self.PHONE.search(text), path.name)
             self.assertIsNone(self.STREET.search(text), path.name)
-            lowered = text.lower()
+            lowered = self._name_scan_text(text)
             for name in self.NAMES:
                 self.assertNotIn(name, lowered, f"{path.name}: {name}")
 
@@ -689,6 +815,16 @@ class FixturePiiScanTests(unittest.TestCase):
         self.assertIsNotNone(self.EMAIL.search("contact person@example.com now"))
         self.assertIsNotNone(self.PHONE.search("call +1 555-123-4567 now"))
         self.assertIsNotNone(self.STREET.search("at 42 Example Street today"))
+
+    def test_name_scan_allows_tom_decision_label(self) -> None:
+        text = self._name_scan_text(
+            f"Tom-decision: {NOTE_URL}\nTOM-DECISION: {NOTE_URL}\n")
+        for name in self.NAMES:
+            self.assertNotIn(name, text, name)
+
+    def test_name_scan_still_catches_tom_beside_label(self) -> None:
+        text = self._name_scan_text("Tom-decision: tom")
+        self.assertIn("tom", text)
 
 
 if __name__ == "__main__":

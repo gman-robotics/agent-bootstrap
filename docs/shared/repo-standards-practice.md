@@ -112,10 +112,38 @@ The hub template ends with a `## Process fields` section. The advisory check `sc
 - `Lesson:` — a lesson link (an https URL with a path) or `none: <reason>` with a real reason. Required on every new PR.
 - `Review-round: N/cap` — write the current round so CI can require `Cap+1:` when the round is over the cap. The `Cap+1:` value is a Linear comment URL on the PR's Linear ticket.
 - `Tom-decision:` — one distinct Linear comment URL for each distinct card id (`t<N>u`, `t<N>s<N>`) cited in the body. The decision record may be on another ticket.
+- `Re-stamp:` — `<approved40>..<head40>` for a post-APPROVE re-stamp, plus a copy of the re-stamp verdict comment in the body. The re-stamp verdict is round 2/2 with the `re-stamp` suffix and a `Re-stamp-Range:` line; see "Post-APPROVE re-stamp" in `docs/shared/review-autonomy-policy.md`. Re-stamp findings report under the `Cap+1` field name.
 
 Replay saved PR records with `python3 scripts/advisory_pr_body_format.py --replay records.json`. Replay skips `Plan-doc:` and `Lesson:` for PRs merged before the rollout (`2026-12-29T07:00:00Z`, override with `--rollout`); it always checks `Cap+1:` and `Tom-decision:`. Findings come in a stable order: duplicate-line warnings first, then `Plan-doc`, `Lesson`, `Cap+1`, `Tom-decision`.
 
-`--expect FILE` holds `{"repo#N": ["Cap+1"]}`. With `--expect`, every record is compared to its expectation; a record the file does not name expects no flags, and any flag on it counts as a mismatch. An expect key with no record also counts as a mismatch. A clean sample passes with `mismatch=0`. Without `--expect`, `mismatch` stays 0.
+The records file is `{"version": 1, "records": [...]}`. Each record needs `repo` (string), `number` (integer), `merged_at` (UTC ISO time or null), and `body` (string). `first_commit_at` and `verdicts` are optional. Each verdict entry holds `{"line": "Verdict: ...", "created_at": "UTC ISO time"}`. Save the first line and `createdAt` of each counted verdict on the ticket, including verdicts on sibling PRs. Save `first_commit_at` as the earliest `authoredDate` of the PR commits. A synthetic example (this block loads with `load_records`; a test pins it):
+
+<!-- replay-record-example -->
+```json
+{
+  "version": 1,
+  "records": [
+    {
+      "repo": "example-org/example-repo",
+      "number": 7,
+      "merged_at": "2026-12-30T08:00:00Z",
+      "first_commit_at": "2026-12-28T09:00:00Z",
+      "body": "Tier: T1\nLinear: https://linear.app/example-org/issue/EX-1\nSummary: synthetic change\nPlan-doc: https://linear.app/example-org/document/example-plan-abc123\nLesson: none: routine fix\nReview-round: 2/2\n",
+      "verdicts": [
+        {"line": "Verdict: APPROVE @abcdef1 (round 2/2, example-model high)", "created_at": "2026-12-29T10:00:00Z"}
+      ]
+    }
+  ]
+}
+```
+
+Verdict selection: the earliest over-cap verdict wins; when none is over the cap, the highest round wins; when no entry parses, the body's `Review-round:`/`Verdict:` lines supply the round. An over-cap verdict with a missing or bad `created_at` is chosen with no time, so the `Cap+1:` time check reports `UNKNOWN` and cannot pass a late note.
+
+`UNKNOWN Verdict` lines: every entry the replay cannot read as a verdict reports `UNKNOWN ... Verdict: verdict entry N cannot be read`; an entry with a missing or bad `created_at` reports `verdict entry N has a missing or bad created_at`. These reports run with or without `--linear-json`, never quote the line, and are not flags.
+
+The time checks read only the first `Plan-doc:` and first `Cap+1:` field line. An absent or invalid first line adds no `UNKNOWN`; the field check already flags it. A first `Cap+1:` line on another ticket skips the time check.
+
+`--expect FILE` holds `{"repo#N": ["Cap+1"]}`. With `--expect`, every record is compared to its expectation; a record the file does not name expects no flags, and any flag on it counts as a mismatch. An expect key with no record also counts as a mismatch and is named: the text output adds `MISMATCH repo#N: expect key has no record` before `SUMMARY`, and the JSON output adds a top-level `missing_expect_keys` list. A clean sample passes with `mismatch=0`. Without `--expect`, `mismatch` stays 0.
 
 `--linear-json FILE` adds local time checks. The file holds `{"version": 1, "items": [{"url": "...", "created_at": "..."}]}`; an operator fills it with the Linear connector or local tooling, and the script makes no network call. It flags `Plan-doc:` when the document was created at or after the record's `first_commit_at`, and `Cap+1:` when the note was created at or after the over-cap verdict. Missing data reports `UNKNOWN`, which is not a flag. Without `--linear-json`, no time check runs.
 

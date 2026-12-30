@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-12-29T23:17:35.384596+00:00",
+  "captured_at": "2026-12-30T01:14:15.207691+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/adversarial-review/SKILL.md, pinning the post-APPROVE re-stamp rule.",
@@ -28,7 +28,7 @@
       "exact head SHA, reviewed diff range, independence labels, and the locked close-out phrase",
       "stop and escalate to `<coordinator>`",
       "`<auditor>` monitors re-stamp diff size, files touched, and 7-day reverts",
-      "existing `check-round` output still governs mechanically",
+      "check-round --restamp",
       "docs/shared/review-autonomy-policy.md#caught-twice-to-ci-rule",
       "open a T1 ticket",
       "Fail-turn patches only"
@@ -36,7 +36,7 @@
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "758ea97f3b8d546fcda8f7a3a153c05c83c44d03db92522a0b4182ea0dd33806",
+  "skill_sha256": "a022dac8246aa7a7d811f5b9b0ae1a6e00e4814c59be5caecbfa7f6cb27df3a5",
   "stderr_tail": "",
   "stdout_tail": "OK: adversarial-review\n",
   "verdict": "pass"

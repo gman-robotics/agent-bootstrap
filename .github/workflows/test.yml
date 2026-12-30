@@ -38,7 +38,13 @@ jobs:
       - name: Skill sanitization check
         env:
           SKILL_SANITIZE_DENYLIST: ${{ secrets.SKILL_SANITIZE_DENYLIST }}
-        run: python3 scripts/check_skill_sanitization.py
+        run: |
+          # GitHub expands a missing secret to an empty string. Treat an empty
+          # expansion as missing. A non-empty secret with no terms still fails.
+          if [ -z "$SKILL_SANITIZE_DENYLIST" ]; then
+            unset SKILL_SANITIZE_DENYLIST
+          fi
+          python3 scripts/check_skill_sanitization.py --require-denylist
 
       - name: Verify INDEX live gate (check_skill_live)
         run: python3 scripts/index_skills.py

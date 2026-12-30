@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-12-29T23:17:36.575527+00:00",
+  "captured_at": "2026-12-30T01:14:15.621091+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/workout-coach-product-principles/SKILL.md.",
@@ -23,7 +23,8 @@
       "Sauna/recovery never merged into finisher.",
       "Section-scoped history updates only.",
       "**Remote model** + human accept"
-    ]
+    ],
+    "cwd": "."
   },
   "mismatches": [],
   "skill_sha256": "f133b93bfbb87a5c9123ecc08fe12b67732f79c59e50e426bfc590362b67d101",

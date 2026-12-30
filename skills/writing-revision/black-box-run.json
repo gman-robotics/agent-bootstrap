@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-12-29T23:17:36.650658+00:00",
+  "captured_at": "2026-12-30T01:14:15.680164+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/writing-revision/SKILL.md.",
@@ -23,7 +23,8 @@
       "Break any rule before producing a sentence that is false, awkward, needlessly blunt, or hostile to the writer's real purpose.",
       "## Technical Writing Extension",
       "Keep exact names for commands, routes, environment variables, UI labels, files, branches, configuration keys, and API fields."
-    ]
+    ],
+    "cwd": "."
   },
   "mismatches": [],
   "skill_sha256": "b7c71c3c07521d3cc34e6740a955680f298dfb3d55195feedaeb2f82ef562d85",
