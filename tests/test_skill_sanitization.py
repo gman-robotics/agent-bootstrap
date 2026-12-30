@@ -222,6 +222,44 @@ class StructuralRuleScanTests(unittest.TestCase):
         self.assertEqual(self.scan("Implementer-Session: <run-id>"), [])
         self.assertEqual(self.scan("session id: short"), [])
 
+    def test_quoted_and_backticked_session_ids_are_flagged(self) -> None:
+        for text in (
+            '"session_id": "abcd1234efgh"',
+            "'session_id': 'abcd1234efgh'",
+            "`Review-Session`: `abcd1234efgh`",
+            "session_id: `abcd1234efgh`",
+            '\\"session_id\\": \\"abcd1234efgh\\"',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.scan(text), ["session-id"])
+
+    def test_quoted_placeholder_session_id_is_ignored(self) -> None:
+        self.assertEqual(self.scan('"session_id": "<fresh-session-id>"'), [])
+
+    def test_agent_store_path_is_flagged(self) -> None:
+        self.assertEqual(self.scan("see /cursor/stores/example"), ["agent-store-path"])
+
+    def test_bridge_config_path_is_flagged(self) -> None:
+        for text in ("~/.grok-bridge/example.json", "$HOME/.grok-bridge/plans/x.txt",
+                     "read /opt/data/.grok-bridge/config"):
+            with self.subTest(text=text):
+                self.assertEqual(self.scan(text), ["bridge-config-path"])
+
+    def test_card_ids_are_flagged(self) -> None:
+        self.assertEqual(self.scan("card t12u"), ["card-id"])
+        self.assertEqual(self.scan("card t12s3"), ["card-id"])
+
+    def test_new_rule_lookalikes_are_ignored(self) -> None:
+        for text in ("/cursor/storesx", ".grok-bridges", "t12", "xt12u", "t12ux"):
+            with self.subTest(text=text):
+                self.assertEqual(self.scan(text), [])
+
+    def test_card_id_pattern_matches_pr_body_fields(self) -> None:
+        from scripts import pr_body_fields as pf
+
+        card_rule = next(rule for rule in css.STRUCTURAL_RULES if rule[0] == "card-id")
+        self.assertEqual(card_rule[1].pattern, pf._CARD_ID.pattern)
+
     def test_sand_workflow_link_is_flagged_case_insensitively(self) -> None:
         self.assertEqual(self.scan("sand-workflow: some-flow"), ["sand-workflow"])
         self.assertEqual(self.scan("Sand-Workflow: some-flow"), ["sand-workflow"])
@@ -360,11 +398,33 @@ class DenylistLoadingTests(unittest.TestCase):
         extra.write_text("fakebot\nexact:fakebot\n", encoding="utf-8")
         self.assertEqual(self.terms("--denylist", str(extra)), 2)
 
+    def test_require_denylist_fails_with_no_terms(self) -> None:
+        args = css.parse_args(["--root", str(self.root), "--require-denylist"])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            css.load_denylist(args)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("no denylist terms loaded", err.getvalue())
+
+    def test_require_denylist_fails_with_only_comments(self) -> None:
+        extra = self.root / "extra.txt"
+        extra.write_text("# note, ,\n", encoding="utf-8")
+        args = css.parse_args(
+            ["--root", str(self.root), "--require-denylist", "--denylist", str(extra)]
+        )
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            css.load_denylist(args)
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_require_denylist_passes_with_env_term(self) -> None:
+        self._patch_env("SKILL_SANITIZE_DENYLIST", "fakebot")
+        self.assertEqual(self.terms("--require-denylist"), 1)
+
 
 class JsonStringTests(unittest.TestCase):
     def test_strings_are_collected_recursively_from_dicts_lists_and_scalars(self) -> None:
         data = {"a": "one", "b": ["two", {"c": "three"}], "n": 4, "z": None}
-        self.assertEqual(css.json_strings(data), ["one", "two", "three"])
+        self.assertEqual(css.json_strings(data), ["a", "one", "b", "two", "c", "three", "n", "z"])
 
     def test_non_container_input_yields_its_own_string(self) -> None:
         self.assertEqual(css.json_strings("solo"), ["solo"])
@@ -375,8 +435,53 @@ class JsonStringTests(unittest.TestCase):
         decoded = css.json_strings(json.loads(raw))
         self.assertEqual(
             css.scan_text("\n".join(decoded), css.denylist_patterns(["acme_secret_person"])),
-            [("denylist", 2)],
+            [("denylist", 3)],
         )
+
+    def test_pairs_join_keys_with_string_values(self) -> None:
+        data = {"session_id": "abcd1234efgh", "n": 4, "tags": ["one", "two"]}
+        self.assertEqual(
+            css.json_pairs(data),
+            ["session_id: abcd1234efgh", "tags: one", "tags: two"],
+        )
+        self.assertEqual(css.json_pairs("solo"), [])
+        self.assertEqual(css.json_pairs(7), [])
+
+
+class JsonPairScanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        make_fixture_repo(self.root, skills=(FAKE_A,), grok=False, index=False)
+        for name in ("SKILL_SANITIZE_DENYLIST", "SKILL_SANITIZE_DENYLIST_FILE"):
+            patcher = mock.patch.dict(os.environ, {name: ""})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def check_json(self, raw: str, *extra: str) -> subprocess.CompletedProcess:
+        (self.root / "skills" / FAKE_A / "data.json").write_text(raw, encoding="utf-8")
+        return run_main("--root", str(self.root), "--skill", FAKE_A, "--skills-only", *extra)
+
+    def test_escaped_json_key_is_flagged(self) -> None:
+        escaped = "".join(f"\\u{ord(ch):04x}" for ch in "fakebot")
+        deny = self.root / "deny.txt"
+        deny.write_text("fakebot\n", encoding="utf-8")
+        result = self.check_json('{"' + escaped + '": "note"}\n', "--denylist", str(deny))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/data.json:1: denylist", result.stdout)
+
+    def test_multiline_json_session_id_is_flagged(self) -> None:
+        raw = '{"session_id":\n"abcd1234efgh"}\n'
+        result = self.check_json(raw)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/data.json:1: session-id", result.stdout)
+
+    def test_json_session_id_list_is_flagged(self) -> None:
+        raw = '{"session_id": ["abcd1234efgh"]}\n'
+        result = self.check_json(raw)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/data.json:1: session-id", result.stdout)
 
 
 class IndexSectionTests(unittest.TestCase):
@@ -520,7 +625,8 @@ class SanitizationFixtureTests(unittest.TestCase):
         (self.root / "skills" / FAKE_A / "acme@example.com.md").write_text(CLEAN_BODY, encoding="utf-8")
         result = self.check()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn(f"skills/{FAKE_A}/acme@example.com.md:0: email", result.stdout)
+        self.assertIn(f"skills/{FAKE_A}/<redacted>:0: email", result.stdout)
+        self.assertNotIn("acme@example.com", result.stdout + result.stderr)
 
     def test_filename_denylist_term_reports_line_zero(self) -> None:
         (self.root / "skills" / FAKE_A / "fakebot-notes.md").write_text(CLEAN_BODY, encoding="utf-8")
@@ -528,7 +634,49 @@ class SanitizationFixtureTests(unittest.TestCase):
         deny.write_text("fakebot\n", encoding="utf-8")
         result = self.check("--denylist", str(deny))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn(f"skills/{FAKE_A}/fakebot-notes.md:0: denylist", result.stdout)
+        self.assertIn(f"skills/{FAKE_A}/<redacted>:0: denylist", result.stdout)
+
+    def test_redacted_directory_segment(self) -> None:
+        bad_dir = self.root / "skills" / FAKE_A / "acme@example.com"
+        bad_dir.mkdir()
+        (bad_dir / "guide.md").write_text(CLEAN_BODY, encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/<redacted>/guide.md:0: email", result.stdout)
+        self.assertNotIn("acme@example.com", result.stdout + result.stderr)
+
+    def test_content_finding_in_redacted_file(self) -> None:
+        (self.root / "skills" / FAKE_A / "acme@example.com.md").write_text(
+            "mail zzz@example.com here\n", encoding="utf-8")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"skills/{FAKE_A}/<redacted>:0: email", result.stdout)
+        self.assertIn(f"skills/{FAKE_A}/<redacted>:1: email", result.stdout)
+        self.assertNotIn("acme@example.com", result.stdout + result.stderr)
+        self.assertNotIn("zzz@example.com", result.stdout + result.stderr)
+
+    def test_unreadable_redacted_file(self) -> None:
+        bad = self.root / "skills" / FAKE_A / "acme@example.com.bin"
+        bad.write_bytes(b"\xff\xfe\x00")
+        result = self.check()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(f"unreadable file: skills/{FAKE_A}/<redacted>", result.stderr)
+        self.assertNotIn("acme@example.com", result.stdout + result.stderr)
+
+    def test_cross_segment_hit_redacts_whole_path(self) -> None:
+        deny = self.root / "deny.txt"
+        deny.write_text("fake/bot\n", encoding="utf-8")
+        cross_dir = self.root / "skills" / FAKE_A / "fake" / "bot"
+        cross_dir.mkdir(parents=True)
+        (cross_dir / "guide.md").write_text(CLEAN_BODY, encoding="utf-8")
+        result = self.check("--denylist", str(deny))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("<redacted>:0: denylist", result.stdout)
+        self.assertNotIn("fake/bot", result.stdout + result.stderr)
+
+    def test_clean_path_is_unchanged(self) -> None:
+        self.assertEqual(css.redact_path(f"skills/{FAKE_A}/SKILL.md", ()),
+                         f"skills/{FAKE_A}/SKILL.md")
 
     def test_nested_reference_files_are_scanned(self) -> None:
         refs = self.root / "skills" / FAKE_A / "references"
@@ -727,6 +875,68 @@ class SanitizationFixtureTests(unittest.TestCase):
         self.assertNotIn("acme_secret_person", result.stdout + result.stderr)
 
 
+class AgentsMdScanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        make_fixture_repo(self.root, skills=(FAKE_A,))
+        (self.root / "AGENTS.md").write_text(CLEAN_BODY, encoding="utf-8")
+        for name in ("SKILL_SANITIZE_DENYLIST", "SKILL_SANITIZE_DENYLIST_FILE"):
+            patcher = mock.patch.dict(os.environ, {name: ""})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        skills_patcher = mock.patch.object(css, "SYNCED_SKILLS", (FAKE_A,))
+        skills_patcher.start()
+        self.addCleanup(skills_patcher.stop)
+
+    def run_default(self) -> subprocess.CompletedProcess:
+        return run_main("--root", str(self.root), "--no-denylist")
+
+    def test_default_run_scans_agents_md(self) -> None:
+        (self.root / "AGENTS.md").write_text(
+            "clean\nmail acme@example.com here\n", encoding="utf-8")
+        result = self.run_default()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("AGENTS.md:2: email", result.stdout)
+
+    def test_default_run_missing_agents_md_exits_two(self) -> None:
+        (self.root / "AGENTS.md").unlink()
+        result = self.run_default()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("AGENTS.md not found", result.stderr)
+
+    def test_skill_flag_skips_agents_md(self) -> None:
+        (self.root / "AGENTS.md").unlink()
+        result = run_main("--root", str(self.root), "--no-denylist", "--skill", FAKE_A)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_skills_only_skips_agents_md(self) -> None:
+        (self.root / "AGENTS.md").unlink()
+        result = run_main("--root", str(self.root), "--no-denylist", "--skills-only")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_checkout_passes_structural_scan(self) -> None:
+        # The real checkout needs the real SYNCED_SKILLS; setUp patches the
+        # list to the fake fixture skills, so undo that patch for this run.
+        with mock.patch.object(css, "SYNCED_SKILLS", EXPECTED_SYNCED_SKILLS), \
+                mock.patch.dict(os.environ,
+                                {"SKILL_SANITIZE_DENYLIST": "", "SKILL_SANITIZE_DENYLIST_FILE": ""}):
+            result = run_main("--root", str(REPO_ROOT), "--no-denylist")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class CiWorkflowTests(unittest.TestCase):
+    def test_ci_sanitization_step_requires_denylist(self) -> None:
+        text = (REPO_ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+        start = text.index("- name: Skill sanitization check")
+        # Skip past this step's own name line; splitting on "- name:" from
+        # its start would cut at the step's own marker and yield "".
+        block = text[text.index("\n", start) + 1:].split("- name:", 1)[0]
+        self.assertIn("run: python3 scripts/check_skill_sanitization.py --require-denylist", block)
+        self.assertNotIn("continue-on-error", block)
+
+
 class ParseArgsTests(unittest.TestCase):
     def test_defaults_point_at_this_checkout(self) -> None:
         args = css.parse_args([])
@@ -735,6 +945,7 @@ class ParseArgsTests(unittest.TestCase):
         self.assertFalse(args.skills_only)
         self.assertIsNone(args.denylist)
         self.assertFalse(args.no_denylist)
+        self.assertFalse(args.require_denylist)
 
     def test_skill_flag_is_repeatable(self) -> None:
         args = css.parse_args(["--skill", FAKE_A, "--skill", FAKE_B])

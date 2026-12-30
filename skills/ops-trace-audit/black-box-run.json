@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-12-29T23:17:35.906032+00:00",
+  "captured_at": "2026-12-30T01:14:15.260018+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/ops-trace-audit/SKILL.md.",
@@ -22,12 +22,17 @@
       "(a) each owner decision or hold in the window has a `<tracker>` comment",
       "(d) no plan-of-record or handoff cites only a scratch workspace or agent-store path",
       "## Black-box QA boundary",
-      "Report findings only to `<coordinator>`."
+      "Report findings only to `<coordinator>`.",
+      "## Post-APPROVE re-stamp monitoring",
+      "docs/shared/review-autonomy-policy.md#post-approve-re-stamp",
+      "the diff size of the reviewed range",
+      "the files touched",
+      "any revert within 7 days of merge"
     ],
     "cwd": "."
   },
   "mismatches": [],
-  "skill_sha256": "cc5941ab4797571c2ae40becf42864ab1650beec7a91beafb8cbb3ffeb337ada",
+  "skill_sha256": "70307b81b55de0c6914f19857c4130eba7eae97e1899c7949f27191dd525fa45",
   "stderr_tail": "",
   "stdout_tail": "OK: ops-trace-audit\n",
   "verdict": "pass"

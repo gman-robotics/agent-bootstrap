@@ -758,14 +758,18 @@ class LatestAttemptTests(IsolatedSummaryTestCase):
 
     def test_same_check_name_in_other_run_is_kept(self):
         snap = base_snapshot(
-            check_runs=[actions_check(check_id=10),
-                        actions_check(suite=102, run_id=1002, check_id=20)],
+            check_runs=[actions_check(check_id=10, run_attempt=1, conclusion="failure"),
+                        actions_check(suite=102, run_id=1002, check_id=20, run_attempt=2)],
             workflow_runs=[workflow_run(),
                            workflow_run(run_id=1002, suite=102)])
         report = esv.evaluate(snap)
-        self.assertEqual(len(report["checks"]["kept"]), 2)
-        self.assertEqual({c["run_id"] for c in report["checks"]["kept"]}, {1001, 1002})
-        self.assertEqual(report["c"], "pass")
+        kept = report["checks"]["kept"]
+        self.assertEqual(len(kept), 2)
+        self.assertEqual({c["run_id"] for c in kept}, {1001, 1002})
+        by_id = {c["id"]: c for c in kept}
+        self.assertEqual((by_id[10]["run_attempt"], by_id[10]["conclusion"]), (1, "failure"))
+        self.assertEqual(by_id[20]["run_attempt"], 2)
+        self.assertEqual(report["c"], "fail")
 
     def test_rerun_planted_fixture_reports_latest_attempt(self):
         report = planted_report("rerun-later-attempt-pass")
@@ -2338,15 +2342,18 @@ class CollectorReadOrderTests(IsolatedSummaryTestCase):
     def test_refresh_prefers_refreshed_rows_and_keeps_missing_earlier_runs(self):
         calls = []
         runner = self.fake_runner(
-            calls, runs=[raw_run(run_id=1002, suite=102)],
+            calls,
+            runs=[raw_run(run_id=1002, suite=102),
+                  raw_run(run_id=1003, suite=103, status="in_progress", conclusion=None)],
             checks=[raw_check()],
-            later_runs=[raw_run(status="in_progress", conclusion=None)])
+            later_runs=[raw_run(), raw_run(run_id=1003, suite=103)])
         snap = collector.collect_snapshot("o/r", 7, runner=runner)
         self.assertEqual(len(self.run_calls(calls)), 2)
         rows = {r["id"]: r for r in snap["workflow_runs"]}
-        self.assertEqual(set(rows), {1001, 1002})
-        self.assertEqual(rows[1001]["status"], "in_progress")
-        self.assertIsNone(rows[1001]["conclusion"])
+        self.assertEqual(set(rows), {1001, 1002, 1003})
+        self.assertEqual(len(snap["workflow_runs"]), 3)
+        self.assertEqual(rows[1003]["status"], "completed")
+        self.assertEqual(rows[1003]["conclusion"], "success")
         self.assertEqual(rows[1002]["status"], "completed")
 
     def test_excluded_non_actions_and_other_sha_checks_do_not_refresh(self):
@@ -2597,6 +2604,114 @@ class CollectorIntegrationTests(IsolatedSummaryTestCase):
                 self.assertTrue(data["sanitize"])
         finally:
             collector.collect_snapshot = original
+
+
+class CollectorSuiteJoinTests(IsolatedSummaryTestCase):
+    """B1: a check with only a nested check_suite id joins the run without
+    a refresh, and duplicates on it get run_attempt from the jobs."""
+
+    fake_runner = CollectorRowFieldTests.fake_runner
+
+    def suite_only_check(self, check_id: int = 10, conclusion: str = "success") -> dict:
+        check = raw_check(check_id, conclusion=conclusion)
+        check["details_url"] = "https://example.com/check"
+        return check
+
+    def run_calls(self, calls: list) -> list[str]:
+        return [t for t in calls if "/actions/runs" in t and "/jobs" not in t]
+
+    def jobs_calls(self, calls: list) -> list[str]:
+        return [t for t in calls if "/jobs" in t]
+
+    def test_suite_only_join_needs_no_refresh(self):
+        calls = []
+        runner = self.fake_runner(calls, runs=[raw_run()],
+                                  checks=[self.suite_only_check()],
+                                  later_runs=[raw_run()])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 1)
+        self.assertEqual(esv.evaluate(snap)["c"], "pass")
+
+    def test_suite_only_duplicates_get_run_attempt(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(run_attempt=2)],
+            checks=[self.suite_only_check(10, conclusion="failure"),
+                    self.suite_only_check(20)],
+            jobs=[job_row(10, 1), job_row(20, 2)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.jobs_calls(calls)), 1)
+        self.assertIn("/actions/runs/1001/jobs", self.jobs_calls(calls)[0])
+        self.assertEqual([c["run_attempt"] for c in snap["check_runs"]], [1, 2])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 1)
+        self.assertEqual(report["checks"]["kept"][0]["id"], 20)
+        self.assertEqual(report["c"], "pass")
+
+    def test_mixed_suite_and_url_duplicates_group_together(self):
+        calls = []
+        runner = self.fake_runner(
+            calls, runs=[raw_run(run_attempt=2)],
+            checks=[self.suite_only_check(10, conclusion="failure"), raw_check(20)],
+            jobs=[job_row(10, 1), job_row(20, 2)])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.jobs_calls(calls)), 1)
+        self.assertIn("/actions/runs/1001/jobs", self.jobs_calls(calls)[0])
+        self.assertEqual([c["run_attempt"] for c in snap["check_runs"]], [1, 2])
+        report = esv.evaluate(snap)
+        self.assertEqual(len(report["checks"]["kept"]), 1)
+        self.assertEqual(report["checks"]["kept"][0]["id"], 20)
+        self.assertEqual(report["c"], "pass")
+
+    def test_missing_check_suite_falls_back_to_url(self):
+        calls = []
+        check = raw_check()
+        del check["check_suite"]
+        runner = self.fake_runner(calls, runs=[raw_run()], checks=[check],
+                                  later_runs=[raw_run()])
+        snap = collector.collect_snapshot("o/r", 7, runner=runner)
+        self.assertEqual(len(self.run_calls(calls)), 1)
+        self.assertIsNone(snap["check_runs"][0]["check_suite_id"])
+        self.assertEqual(esv.evaluate(snap)["c"], "pass")
+
+
+class CollectorPaginateKeyTests(IsolatedSummaryTestCase):
+    """B2: a missing wrapped key fails closed; an empty list stays valid."""
+
+    fake_runner = CollectorRowFieldTests.fake_runner
+
+    def test_paginate_missing_wrapped_key_raises(self):
+        for key in ("check_runs", "workflow_runs", "jobs"):
+            with self.subTest(key=key):
+                with self.assertRaises(collector.CollectError):
+                    collector.gh_api_paginate("repos/o/r/x", key=key,
+                                              runner=lambda argv: {"total_count": 0})
+
+    def test_paginate_empty_wrapped_list_is_valid(self):
+        for key in ("check_runs", "workflow_runs", "jobs"):
+            with self.subTest(key=key):
+                payload = {"total_count": 0, key: []}
+                rows = collector.gh_api_paginate(
+                    "repos/o/r/x", key=key, runner=lambda argv: payload)
+                self.assertEqual(rows, [])
+
+    def test_missing_check_runs_key_does_not_produce_snapshot(self):
+        base = self.fake_runner([], runs=[raw_run()], checks=[raw_check()])
+
+        def runner(argv):
+            if "/check-runs" in argv[4]:
+                return {"total_count": 0}
+            return base(argv)
+
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_EVENT_PATH"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "snap.json"
+                code, stdout, err = run_collector_cli(
+                    "--repo", "o/r", "--pr", "7", "--out", str(out))
+                self.assertEqual(code, 1)
+                self.assertIn("collection failed", err)
+                self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -15,13 +16,20 @@ from scripts.pr_body_replay import (
     ROLLOUT_AT,
     RecordResult,
     _fmt_round,
+    _missing_expect_keys,
+    _restamp_entries,
+    _restamp_record_ok,
+    _verdict_unknowns,
     evaluate_all,
     evaluate_record,
+    format_json,
+    format_text,
     load_expect,
     load_linear_items,
     load_records,
     main,
     parse_args,
+    parse_utc,
     parse_verdict,
     pick_verdict,
 )
@@ -256,6 +264,11 @@ class EvaluateRecordTests(unittest.TestCase):
         result = evaluate_record(rec, ROLLOUT_AT, None)
         self.assertEqual(result.flags, [])
         self.assertEqual(result.source, "unknown")
+
+    def test_empty_body_after_rollout_flags_plan_doc_and_lesson(self) -> None:
+        rec = record(body="", merged_at="2026-12-30T07:00:00Z")
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual(result.flags, ["Lesson", "Plan-doc"])
 
 
 class RolloutTests(unittest.TestCase):
@@ -730,6 +743,379 @@ class ExpectLoaderTests(unittest.TestCase):
         for payload in ([], {"a/b#1": "Cap+1"}, {"a/b#1": [5]}):
             with self.assertRaises(ValueError):
                 load_expect(write_json(payload))
+
+
+class VerdictUnknownTests(unittest.TestCase):
+    """A2/A3: bad times and unreadable lines report UNKNOWN Verdict."""
+
+    def untimed_pair(self) -> list[dict]:
+        return [
+            {"line": verdict_line(3, 2)},
+            {"line": verdict_line(3, 2, "bcdef02"), "created_at": "2026-12-28T11:00:00Z"},
+        ]
+
+    def test_missing_verdict_time_is_unknown(self) -> None:
+        rec = record(verdicts=[{"line": verdict_line(2, 2)}])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn(("Verdict", "verdict entry 1 has a missing or bad created_at"),
+                      result.unknowns)
+
+    def test_bad_verdict_time_is_unknown(self) -> None:
+        rec = record(verdicts=[{"line": verdict_line(2, 2), "created_at": "not-a-time"}])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn(("Verdict", "verdict entry 1 has a missing or bad created_at"),
+                      result.unknowns)
+
+    def test_untimed_over_cap_verdict_blocks_cap_note_pass(self) -> None:
+        items = load_linear_items(LINEAR)
+        rec = record(
+            body=GOOD_BODY + f"Cap+1: {NOTE_URL}\n",
+            first_commit_at="2026-12-28T09:00:00Z",
+            verdicts=self.untimed_pair(),
+        )
+        result = evaluate_record(rec, ROLLOUT_AT, items)
+        self.assertEqual((result.round, result.cap, result.source), (3, 2, "record"))
+        self.assertNotIn("Cap+1", result.flags)
+        self.assertIn(("Cap+1", "note or over-cap verdict time missing from linear json"),
+                      result.unknowns)
+        self.assertIn(("Verdict", "verdict entry 1 has a missing or bad created_at"),
+                      result.unknowns)
+        self.assertEqual(
+            pick_verdict(self.untimed_pair()),
+            (3, 2, None),
+        )
+
+    def test_unreadable_verdict_line_is_unknown(self) -> None:
+        rec = record(verdicts=[{"line": "Verdict: maybe", "created_at": "2026-12-28T10:00:00Z"}])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn(("Verdict", "verdict entry 1 cannot be read"), result.unknowns)
+        self.assertEqual(result.source, "body")
+
+    def test_lowercase_prefix_verdict_is_reported(self) -> None:
+        rec = record(verdicts=[{
+            "line": "verdict: APPROVE @abcdef1 (round 3/2, example-model high)",
+            "created_at": "2026-12-28T11:00:00Z",
+        }])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn(("Verdict", "verdict entry 1 cannot be read"), result.unknowns)
+
+    def test_overlong_verdict_digits_are_unknown(self) -> None:
+        rec = record(verdicts=[{
+            "line": f"Verdict: APPROVE @abcdef1 (round {'9' * 5000}/2, example-model high)",
+            "created_at": "2026-12-28T11:00:00Z",
+        }])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn(("Verdict", "verdict entry 1 cannot be read"), result.unknowns)
+
+    def test_verdict_unknown_does_not_quote_line(self) -> None:
+        marker = "sentinel-body-text-42"
+        rec = record(verdicts=[{
+            "line": f"Verdict: maybe {marker}", "created_at": "2026-12-28T10:00:00Z",
+        }])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertTrue(result.unknowns)
+        self.assertNotIn(marker, format_text([result]))
+        self.assertNotIn(marker, format_json([result]))
+
+    def test_readable_entries_stay_quiet(self) -> None:
+        rec = record(verdicts=[
+            {"line": "a status note", "created_at": "2026-12-28T09:00:00Z"},
+            {"line": verdict_line(2, 2), "created_at": "2026-12-28T10:00:00Z"},
+        ])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual(result.unknowns, [])
+        self.assertEqual(_verdict_unknowns(rec["verdicts"]), [])
+
+    def test_unreadable_and_untimed_entry_reports_both(self) -> None:
+        self.assertEqual(
+            _verdict_unknowns([{"line": "Verdict: maybe"}]),
+            [
+                ("Verdict", "verdict entry 1 cannot be read"),
+                ("Verdict", "verdict entry 1 has a missing or bad created_at"),
+            ],
+        )
+
+
+class FirstLineTimeCheckTests(unittest.TestCase):
+    """A4: time checks read only the first field line."""
+
+    OTHER_NOTE = "https://linear.app/example-org/issue/EX-2/example-slug#comment-def456"
+
+    def setUp(self) -> None:
+        self.items = load_linear_items(LINEAR)
+
+    def over_cap_record(self, **overrides) -> dict:
+        base = record(
+            body=GOOD_BODY + f"Cap+1: {NOTE_URL}\n",
+            first_commit_at="2026-12-28T09:00:00Z",
+            verdicts=[{"line": verdict_line(3, 2), "created_at": "2026-12-28T11:00:00Z"}],
+        )
+        base.update(overrides)
+        return base
+
+    def test_absent_plan_doc_adds_no_unknown(self) -> None:
+        body = GOOD_BODY.replace(f"Plan-doc: {DOC_URL}\n", "") + f"Cap+1: {NOTE_URL}\n"
+        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
+        self.assertFalse(any(field == "Plan-doc" for field, _ in result.unknowns))
+        self.assertIn("Plan-doc", result.flags)
+
+    def test_invalid_plan_doc_adds_no_unknown(self) -> None:
+        body = GOOD_BODY.replace(DOC_URL, "https://example.com/not-linear") + f"Cap+1: {NOTE_URL}\n"
+        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
+        self.assertFalse(any(field == "Plan-doc" for field, _ in result.unknowns))
+        self.assertIn("Plan-doc", result.flags)
+
+    def test_plan_doc_time_uses_first_line(self) -> None:
+        body = GOOD_BODY.replace(
+            f"Plan-doc: {DOC_URL}\n",
+            f"Plan-doc: https://example.com/not-linear\nPlan-doc: {DOC_URL}\n",
+        ) + f"Cap+1: {NOTE_URL}\n"
+        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
+        # The invalid first line is flagged by the field check; the valid
+        # second line never feeds the time check, so no Plan-doc UNKNOWN.
+        self.assertIn("Plan-doc", result.flags)
+        self.assertFalse(any(field == "Plan-doc" for field, _ in result.unknowns))
+
+    def test_cap_note_time_uses_first_line(self) -> None:
+        body = GOOD_BODY + f"Cap+1: approved in chat\nCap+1: {NOTE_URL}\n"
+        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
+        self.assertFalse(any(field == "Cap+1" for field, _ in result.unknowns))
+
+    def test_other_ticket_cap_note_skips_time_check(self) -> None:
+        body = GOOD_BODY + f"Cap+1: {self.OTHER_NOTE}\n"
+        result = evaluate_record(self.over_cap_record(body=body), ROLLOUT_AT, self.items)
+        self.assertIn("Cap+1", result.flags)
+        self.assertFalse(any(field == "Cap+1" for field, _ in result.unknowns))
+
+
+class MissingExpectKeyTests(unittest.TestCase):
+    """A5: unmatched --expect keys are named in both output formats."""
+
+    def expect_path(self) -> Path:
+        return write_json({"example-org/example-repo#99": ["Cap+1"]})
+
+    def test_missing_expect_key_is_named_in_text(self) -> None:
+        results = evaluate_all(load_records(SYNTHETIC), ROLLOUT_AT, None,
+                               load_expect(self.expect_path()))
+        text = format_text(results, load_expect(self.expect_path()))
+        lines = text.splitlines()
+        mismatch_at = lines.index(
+            "MISMATCH example-org/example-repo#99: expect key has no record")
+        self.assertEqual(lines[mismatch_at + 1], lines[-1])
+        self.assertTrue(lines[-1].startswith("SUMMARY "))
+        # 2 flagged records the expect file does not name + 1 missing key.
+        self.assertIn("mismatch=3", lines[-1])
+
+    def test_missing_expect_key_is_named_in_json(self) -> None:
+        code, out = run_main(
+            ["--replay", str(SYNTHETIC), "--expect", str(self.expect_path()), "--format", "json"]
+        )
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["missing_expect_keys"], ["example-org/example-repo#99"])
+        # 2 flagged records the expect file does not name + 1 missing key.
+        self.assertEqual(data["summary"]["mismatch"], 3)
+        self.assertEqual(
+            set(data["summary"]), {"records", "flagged", "flags", "unknown", "mismatch"})
+
+    def test_without_expect_json_has_empty_missing_list(self) -> None:
+        code, out = run_main(["--replay", str(SYNTHETIC), "--format", "json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["missing_expect_keys"], [])
+
+    def test_missing_expect_keys_helper_is_sorted(self) -> None:
+        expect = {"example-org/example-repo#99": [], "example-org/example-repo#98": []}
+        self.assertEqual(
+            _missing_expect_keys([], expect),
+            ["example-org/example-repo#98", "example-org/example-repo#99"],
+        )
+        self.assertEqual(_missing_expect_keys([], None), [])
+
+
+class ReplayRobustnessTests(unittest.TestCase):
+    """A7: replay always exits 0, even on hostile or broken inputs."""
+
+    def deep_json_path(self) -> Path:
+        path = write_json([])
+        path.write_text("[" * 100000, encoding="utf-8")
+        return path
+
+    def test_extreme_timestamp_is_rejected(self) -> None:
+        extreme = "0001-01-01T00:00:00+01:00"
+        self.assertIsNone(parse_utc(extreme))
+        rec = record(merged_at=extreme)
+        path = write_json({"version": 1, "records": [rec]})
+        for argv in (
+            ["--replay", str(path)],
+            ["--replay", str(SYNTHETIC), "--rollout", extreme],
+            ["--replay", str(SYNTHETIC), "--linear-json",
+             str(write_json({"version": 1,
+                             "items": [{"url": DOC_URL, "created_at": extreme}]}))],
+        ):
+            code, out = run_main(argv)
+            self.assertEqual(code, 0, argv)
+            self.assertIn("error:", out, argv)
+
+    def test_deep_json_exits_zero(self) -> None:
+        deep = str(self.deep_json_path())
+        for argv in (
+            ["--replay", deep],
+            ["--replay", str(SYNTHETIC), "--expect", deep],
+            ["--replay", str(SYNTHETIC), "--linear-json", deep],
+        ):
+            code, out = run_main(argv)
+            self.assertEqual(code, 0, argv)
+            self.assertIn("error:", out, argv)
+
+    def test_unexpected_error_exits_zero(self) -> None:
+        with patch("scripts.pr_body_replay.evaluate_all",
+                   side_effect=RuntimeError("sentinel-body-text-42")):
+            code, out = run_main(["--replay", str(SYNTHETIC)])
+        self.assertEqual(code, 0)
+        self.assertIn("error: replay failed (RuntimeError)", out)
+        self.assertNotIn("sentinel-body-text-42", out)
+
+
+DOC_PATH = REPO_ROOT / "docs" / "shared" / "repo-standards-practice.md"
+DOC_EXAMPLE_RE = re.compile(
+    r"<!-- replay-record-example -->\s*```json\s*(.*?)```", re.S)
+
+
+class RecordDocTests(unittest.TestCase):
+    """A6: the documented record example loads with load_records."""
+
+    def test_documented_record_example_loads(self) -> None:
+        text = DOC_PATH.read_text(encoding="utf-8")
+        match = DOC_EXAMPLE_RE.search(text)
+        self.assertIsNotNone(match, "record example block missing from the doc")
+        path = write_json(json.loads(match.group(1)))
+        records = load_records(path)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["repo"], "example-org/example-repo")
+
+
+class TomDecisionFixtureTests(unittest.TestCase):
+    """A8: a synthetic Tom-decision card replays clean."""
+
+    def test_tom_decision_fixture_passes(self) -> None:
+        code, out = run_main(
+            ["--replay", str(FIXTURES / "tom-decision.json"), "--format", "json"])
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["records"][0]["actual"], [])
+        self.assertEqual(data["summary"]["mismatch"], 0)
+
+
+class RecordRestampTests(unittest.TestCase):
+    """C4: replay checks re-stamp entries against the body's re-stamp block."""
+
+    SHA_A = "a" * 40
+    SHA_B = "b" * 40
+    SHA_C = "c" * 40
+    PHRASE = "APPROVE — CoS may merge"
+
+    def stamp_line(self, head: str, decision: str = "APPROVE") -> str:
+        return f"Verdict: {decision} @{head} (round 2/2 re-stamp, example-model high)"
+
+    def restamp_body(self, head: str, approved: str) -> str:
+        return (
+            GOOD_BODY
+            + f"Re-stamp: {approved}..{head}\n"
+            + self.stamp_line(head) + "\n"
+            + f"Re-stamp-Range: {approved}..{head}\n"
+            + "Implementer-Model: other-model\n"
+            + "Implementer-Session: impl-stamp-1\n"
+            + "Review-Session: rev-stamp-1\n"
+            + f"\n{self.PHRASE}\n"
+        )
+
+    def entries(self, head: str, **overrides) -> list[dict]:
+        base = [
+            {"line": verdict_line(1, 2, self.SHA_A), "created_at": "2026-12-28T10:00:00Z"},
+            {"line": verdict_line(2, 2, self.SHA_B), "created_at": "2026-12-28T11:00:00Z"},
+            {"line": self.stamp_line(head), "created_at": "2026-12-28T12:00:00Z"},
+        ]
+        for index, patch in overrides.items():
+            base[int(index)].update(patch)
+        return base
+
+    def test_record_restamp_with_valid_body_passes(self) -> None:
+        rec = record(body=self.restamp_body(self.SHA_C, self.SHA_B),
+                     verdicts=self.entries(self.SHA_C))
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertEqual(result.flags, [])
+        self.assertEqual(result.unknowns, [])
+
+    def test_record_restamp_without_prior_approve_flags(self) -> None:
+        entries = self.entries(self.SHA_C)
+        entries[1] = {"line": verdict_line(2, 2, self.SHA_B).replace("APPROVE", "REVISE"),
+                      "created_at": "2026-12-28T11:00:00Z"}
+        rec = record(body=self.restamp_body(self.SHA_C, self.SHA_B), verdicts=entries)
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn("Cap+1", result.flags)
+
+    def test_record_restamp_without_body_block_flags(self) -> None:
+        rec = record(verdicts=self.entries(self.SHA_C))
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn("Cap+1", result.flags)
+
+    def test_body_restamp_missing_from_record_flags(self) -> None:
+        rec = record(body=self.restamp_body(self.SHA_C, self.SHA_B),
+                     verdicts=self.entries(self.SHA_C)[:2])
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn("Cap+1", result.flags)
+
+    def assert_stamp_record_fails(self, entries: list[dict], body: str) -> None:
+        stamps = _restamp_entries(entries)
+        self.assertFalse(_restamp_record_ok(entries, stamps, body))
+
+    def test_record_restamp_revise_stamp_flags(self) -> None:
+        entries = self.entries(self.SHA_C, **{"2": {"line": self.stamp_line(self.SHA_C, "REVISE")}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_bad_stamp_line_flags(self) -> None:
+        bad = f"Verdict: APPROVE @{self.SHA_C} (round 99/2 re-stamp, example-model high)"
+        entries = self.entries(self.SHA_C, **{"2": {"line": bad}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_missing_stamp_time_flags(self) -> None:
+        entries = self.entries(self.SHA_C, **{"2": {"created_at": None}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_missing_base_time_flags(self) -> None:
+        entries = self.entries(self.SHA_C, **{"1": {"created_at": None}})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_over_cap_base_flags(self) -> None:
+        entries = self.entries(self.SHA_C)
+        entries.append({"line": verdict_line(3, 2, "d" * 40),
+                        "created_at": "2026-12-28T13:00:00Z"})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_duplicate_base_approve_flags(self) -> None:
+        entries = self.entries(self.SHA_C)
+        entries.append({"line": verdict_line(2, 2, "d" * 40),
+                        "created_at": "2026-12-28T13:00:00Z"})
+        self.assert_stamp_record_fails(entries, self.restamp_body(self.SHA_C, self.SHA_B))
+
+    def test_record_restamp_range_start_equals_head_flags(self) -> None:
+        self.assert_stamp_record_fails(self.entries(self.SHA_C),
+                                       self.restamp_body(self.SHA_C, self.SHA_C))
+
+    def test_record_restamp_range_end_mismatch_flags(self) -> None:
+        body = self.restamp_body(self.SHA_C, self.SHA_B).replace(
+            f"Re-stamp: {self.SHA_B}..{self.SHA_C}",
+            f"Re-stamp: {self.SHA_B}..{'d' * 40}")
+        self.assert_stamp_record_fails(self.entries(self.SHA_C), body)
+
+    def test_record_restamp_empty_body_block_flags(self) -> None:
+        body = (GOOD_BODY
+                + f"Re-stamp: {self.SHA_B}..{self.SHA_C}\n"
+                + f"Verdict: APPROVE @{self.SHA_C} (round 99/2 re-stamp, example-model high)\n"
+                + f"Re-stamp-Range: {self.SHA_B}..{self.SHA_C}\n")
+        rec = record(body=body, verdicts=self.entries(self.SHA_C))
+        result = evaluate_record(rec, ROLLOUT_AT, None)
+        self.assertIn("Cap+1", result.flags)
 
 
 if __name__ == "__main__":

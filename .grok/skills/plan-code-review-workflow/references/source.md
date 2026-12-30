@@ -1,7 +1,7 @@
 ---
 name: plan-code-review-workflow
 description: "This skill should be used for any non-trivial task touching more than one file or with user-facing impact. It is the default development workflow for all significant features, refactors, bugfixes, or changes. Runs a Plan -> Code -> Review -> Iterate -> Finalize cycle with dynamic role switching between Software Architect, Software Engineer, and QA Critical Reviewer. Enforces TDD, expert review via expert-pr-review, and user approval gates before committing or pushing."
-version: 1.0.3
+version: 1.0.4
 ---
 
 # plan-code-review-workflow.md
@@ -125,7 +125,7 @@ Canonical rule: `docs/shared/review-autonomy-policy.md#post-approve-re-stamp`. T
 
 This reconciles with the Phase 2.75/3 handback rule: a red or missing `ub-gates` check before APPROVE is a gate miss, handed back without a review round; the re-stamp covers only a small, no-logic CI fix after that APPROVE. `skills/adversarial-coordination-workflow/SKILL.md` and `skills/multi-harness-coordination/SKILL.md` defer to the policy doc for review caps and the post-APPROVE re-stamp rule.
 
-**Pending code support:** `scripts/review_policy.py` (`check-round`) and `scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp action. Until that code support lands, existing `check-round` output still governs mechanically.
+Code support: use `check-round --restamp` and `format-verdict --restamp-from <approved-sha>`; see the canonical section for the format.
 
 ### Phase 5: FINALIZE & KNOWLEDGE CAPTURE
 1. **QA Approves** — "This looks great. Approved!"

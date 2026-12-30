@@ -82,8 +82,9 @@ python3 scripts/review_policy.py lint-verdict "Verdict: ..."
 `cap_reached` (only when the ticket is past cap+1 without a recorded
 exception),
 `ticket_missing`, `ticket_ambiguous`, `ticket_invalid`, `ticket_mismatch`,
-`ticket_siblings_required`, `gh_error`, `gh_search_limit`, `linear_error`, or
-`t3_round5_needs_cos_note`. Anything but `ok` means stop and ask. Malformed
+`ticket_siblings_required`, `gh_error`, `gh_search_limit`, `linear_error`,
+`t3_round5_needs_cos_note`, `restamp_refused`, `restamp_invalid`, or
+`restamp_escalate`. Anything but `ok` means stop and ask. Malformed
 `Verdict:` first lines are warned on stderr and ignored. After the approver
 OKs the extra round, rerun with `--morgan-ok` (and the CoS note for T3 round
 5). Offline: pass repeatable `--prior-pr-json` sibling snapshots (required
@@ -94,6 +95,16 @@ Merges: `merge_approver` reads the JSON. A must-fix blocks every merge. An
 APPROVE merges by `merge-approved-pr` (or `merge-greenfield-poc-no-ci`). A
 REVISE merges only when the PR is docs-only and the verdict used the last
 allowed round.
+
+Exception for wiki and docs-only repositories (owner decision, Tom,
+2026-12-01). In a repository that holds only wiki or documentation content
+and has its own lint, the writer may self-merge when one writer works on the
+change at a time, the change lands through a PR, and lint passes. No review
+stamp is required. An owner hold still applies. This does not cover a
+docs-only PR in a code repository. The wiki skills
+`skills/karpathy-wiki-ingest/SKILL.md`,
+`skills/karpathy-wiki-lint-and-sync/SKILL.md`, and
+`skills/research-wiki-ingest/SKILL.md` follow this exception.
 
 ## Locked close-out phrase
 
@@ -183,10 +194,33 @@ override it. `<implementer-agent>`, `<reviewer-agent>`, `<coordinator>`, and
    stop and escalate to `<coordinator>`.
 4. `<auditor>` monitors re-stamp diff size, files touched, and 7-day reverts.
 
-**Pending code support:** `scripts/review_policy.py` (`check-round`) and
-`scripts/pr_body_fields.py` (`Cap+1:`) do not yet encode a dedicated re-stamp
-action. Until that code support lands, existing `check-round` output still
-governs mechanically.
+**Code support.** The re-stamp verdict is
+`Verdict: APPROVE @<40-hex head> (round 2/2 re-stamp, <model>)`, followed by
+`Re-stamp-Range: <40-hex approved SHA>..<40-hex head>`, the three independence
+labels, and (for APPROVE) the locked close-out phrase. A REVISE re-stamp
+carries no close-out phrase. The round stays 2/2, so a valid re-stamp uses no
+cap+1 round.
+
+- Request the round with `check-round --restamp`; print the verdict with
+  `format-verdict APPROVE <head-sha> 2 --tier <tier> --restamp-from <approved-sha>`
+  plus the three independence flags. `--restamp-from` requires round 2, cap 2,
+  both SHAs 40-hex and different, and valid independence labels; a bad input
+  exits 2. `lint-verdict` also checks the re-stamp shape.
+- `check-round --restamp` grants `ok round=2 cap=2` only when the cap is 2,
+  exactly two SHAs were reviewed, the only 2/2 verdict is APPROVE on the
+  current PR, no cap+1 or re-stamp exists, the head is new and 40-hex, and the
+  `post-approve-restamp` action approver is `self`. Otherwise it returns
+  `restamp_refused`.
+- With one recorded re-stamp: an invalid record, an ignored re-stamp from a
+  verdict author, or a range start that differs from the base APPROVE returns
+  `restamp_invalid`. REVISE, a repeated `--restamp`, two or more re-stamps, or
+  any new head after the re-stamp returns `restamp_escalate`. APPROVE on the
+  same head returns `unchanged_sha`. The three stop statuses exit 3;
+  `--morgan-ok` does not override them, and the T3 CoS note check never runs
+  on the re-stamp path.
+- The PR body copies the re-stamp verdict block and adds
+  `Re-stamp: <approved40>..<head40>`. Re-stamp findings report under the
+  `Cap+1` field name in `scripts/pr_body_fields.py` and the replay.
 
 ## Autonomy tiers
 

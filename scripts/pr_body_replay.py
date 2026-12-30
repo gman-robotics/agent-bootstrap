@@ -4,7 +4,9 @@
 Reads {"version": 1, "records": [...]} JSON written by an operator; makes no
 network call and reads no API key. Plan-doc and Lesson are forward-only from
 ROLLOUT_AT; Cap+1 and Tom-decision are always checked. Optional --linear-json
-items add local time checks (UNKNOWN when data is missing). Always exits 0.
+items add local time checks (UNKNOWN when data is missing). Verdict entries
+with unreadable lines or missing/bad created_at report UNKNOWN Verdict.
+Always exits 0.
 """
 
 from __future__ import annotations
@@ -19,12 +21,24 @@ from pathlib import Path
 
 try:
     from scripts import pr_body_fields as pf
-    from scripts.review_policy import parse_verdict
+    from scripts.review_policy import (
+        RESTAMP_RANGE_RE,
+        SHA40_RE,
+        VERDICT_PREFIX_RE,
+        is_restamp,
+        parse_verdict,
+    )
 except ModuleNotFoundError as err:  # run as `python3 scripts/pr_body_replay.py`
     if err.name != "scripts":
         raise
     import pr_body_fields as pf
-    from review_policy import parse_verdict
+    from review_policy import (
+        RESTAMP_RANGE_RE,
+        SHA40_RE,
+        VERDICT_PREFIX_RE,
+        is_restamp,
+        parse_verdict,
+    )
 
 ROLLOUT_AT = datetime(2026, 12, 29, 7, 0, 0, tzinfo=timezone.utc)
 
@@ -44,16 +58,17 @@ class RecordResult:
 
 
 def parse_utc(raw: object) -> datetime | None:
-    """Aware UTC datetime or None; a trailing Z is replaced for Python 3.9."""
+    """Aware UTC datetime or None; a trailing Z is replaced for Python 3.9.
+    A zone offset that pushes the time out of range gives None, not a crash."""
     if not isinstance(raw, str):
         return None
     try:
         parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
-    except ValueError:
+        if parsed.tzinfo is None:
+            return None
+        return parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    if parsed.tzinfo is None:
-        return None
-    return parsed.astimezone(timezone.utc)
 
 
 def _time_fields_error(record: dict) -> str | None:
@@ -90,12 +105,18 @@ def _verdicts_shape_error(record: dict) -> str | None:
     return None
 
 
+def _read_json(path: Path, label: str) -> object:
+    """Parsed JSON; ValueError on read or parse failure, including deeply
+    nested input that trips the parser's recursion limit."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as err:
+        raise ValueError(f"cannot read {label}: {err}") from err
+
+
 def load_records(path: Path) -> list[dict]:
     """Validated record list; ValueError on any schema problem."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise ValueError(f"cannot read records file: {err}") from err
+    data = _read_json(path, "records file")
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ValueError('records file must be {"version": 1, "records": [...]}')
     records = data.get("records")
@@ -109,10 +130,7 @@ def load_records(path: Path) -> list[dict]:
 
 
 def load_expect(path: Path) -> dict[str, list[str]]:
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise ValueError(f"cannot read expect file: {err}") from err
+    data = _read_json(path, "expect file")
     if not isinstance(data, dict):
         raise ValueError("expect file must be an object of repo#N -> field list")
     for key, fields in data.items():
@@ -143,10 +161,7 @@ def _linear_item_entry(item: object) -> tuple[tuple, datetime]:
 
 def load_linear_items(path: Path) -> dict[tuple, datetime]:
     """Map (kind, org/issue, slug/comment) -> created_at for time checks."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise ValueError(f"cannot read linear json file: {err}") from err
+    data = _read_json(path, "linear json file")
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ValueError('linear json must be {"version": 1, "items": [...]}')
     items = data.get("items")
@@ -163,6 +178,13 @@ def _entry_verdict(entry: dict):
     return parse_verdict(line)
 
 
+def _pick_over_cap(over: list) -> tuple:
+    """Earliest over-cap pair; an over-cap entry with no valid time wins
+    with created=None, so the Cap+1 time check cannot pass a late note."""
+    untimed = next((pair for pair in over if pair[1] is None), None)
+    return untimed if untimed is not None else min(over, key=_verdict_time_key)
+
+
 def pick_verdict(entries: list[dict]) -> tuple[int | None, int | None, datetime | None]:
     """Earliest over-cap verdict, else the highest round; (None, None, None) if none parse."""
     parsed = []
@@ -173,11 +195,22 @@ def pick_verdict(entries: list[dict]) -> tuple[int | None, int | None, datetime 
     if not parsed:
         return None, None, None
     over = [pair for pair in parsed if pair[0].round > pair[0].cap]
-    if over:
-        chosen = min(over, key=_verdict_time_key)
-    else:
-        chosen = max(parsed, key=lambda pair: pair[0].round)
+    chosen = _pick_over_cap(over) if over else max(parsed, key=lambda pair: pair[0].round)
     return chosen[0].round, chosen[0].cap, chosen[1]
+
+
+def _verdict_unknowns(entries: list[dict]) -> list[tuple[str, str]]:
+    """UNKNOWN Verdict entries: unreadable lines and missing or bad times.
+    Reports never quote the line. Runs with or without --linear-json."""
+    unknowns: list[tuple[str, str]] = []
+    for index, entry in enumerate(entries, start=1):
+        line = entry.get("line", "")
+        if VERDICT_PREFIX_RE.match(line.strip()) and _entry_verdict(entry) is None:
+            unknowns.append(("Verdict", f"verdict entry {index} cannot be read"))
+        if parse_utc(entry.get("created_at")) is None:
+            unknowns.append(
+                ("Verdict", f"verdict entry {index} has a missing or bad created_at"))
+    return unknowns
 
 
 def _verdict_time_key(pair: tuple) -> datetime:
@@ -212,12 +245,13 @@ def _time_checks(
 
 
 def _first_link_key(body: str, field_name: str, key_fn) -> tuple | None:
-    for value in pf.field_values(body, field_name):
-        url = pf.extract_url(value)
-        key = key_fn(url) if url else None
-        if key is not None:
-            return key
-    return None
+    """Key from the first field line only; an absent or invalid first line
+    gives None (the field check already flags it), never a later line."""
+    values = pf.field_values(body, field_name)
+    if not values:
+        return None
+    url = pf.extract_url(values[0])
+    return key_fn(url) if url else None
 
 
 def _plan_doc_time(
@@ -225,8 +259,10 @@ def _plan_doc_time(
     flags: list[tuple[str, str]], unknowns: list[tuple[str, str]],
 ) -> None:
     key = _first_link_key(record["body"], "Plan-doc", pf.linear_document_key)
+    if key is None:
+        return
     first_commit = parse_utc(record.get("first_commit_at"))
-    created = linear.get(("document",) + key) if key else None
+    created = linear.get(("document",) + key)
     if created is None or first_commit is None:
         unknowns.append(("Plan-doc", "document or first-commit time missing from linear json"))
     elif created >= first_commit:
@@ -238,7 +274,8 @@ def _cap_note_time(
     flags: list[tuple[str, str]], unknowns: list[tuple[str, str]],
 ) -> None:
     key = _first_link_key(record["body"], "Cap+1", pf.linear_comment_key)
-    if key is None:
+    if key is None or not pf._cap_value_ok(pf.field_values(record["body"], "Cap+1")[0],
+                                          pf.body_ticket(record["body"])):
         return
     created = linear.get(("comment",) + key)
     if created is None or verdict_created is None:
@@ -252,6 +289,84 @@ def _in_scope(record: dict, rollout: datetime) -> bool:
     return merged is None or merged >= rollout
 
 
+RESTAMP_RECORD_RULE = "Cap+1: the record's re-stamp verdicts are not one valid APPROVE re-stamp"
+RESTAMP_BODY_MISSING_RULE = "Cap+1: the record has a re-stamp but the body has no re-stamp block"
+RESTAMP_RECORD_MISSING_RULE = "Cap+1: the body has a re-stamp but the record has no re-stamp verdict"
+
+
+def _restamp_entries(entries: list[dict]) -> list[tuple]:
+    """(verdict, created) for each entry whose line carries the marker."""
+    pairs = []
+    for entry in entries:
+        line = entry.get("line", "")
+        if is_restamp(line):
+            pairs.append((_entry_verdict(entry), parse_utc(entry.get("created_at"))))
+    return pairs
+
+
+def _restamp_stamp_shape_ok(stamps: list[tuple]) -> bool:
+    if len(stamps) != 1:
+        return False
+    verdict, created = stamps[0]
+    if verdict is None or created is None:
+        return False
+    if verdict.decision != "APPROVE" or (verdict.round, verdict.cap) != (2, 2):
+        return False
+    return bool(SHA40_RE.fullmatch(verdict.sha))
+
+
+def _restamp_record_ok(entries: list[dict], stamps: list[tuple], body: str) -> bool:
+    """Exactly one APPROVE 2/2 re-stamp with a 40-hex head and a time, one
+    earlier APPROVE 2/2 with a time, no over-cap or later verdict, and a
+    body range that matches both SHAs."""
+    if not _restamp_stamp_shape_ok(stamps):
+        return False
+    head = stamps[0][0].sha
+    return _restamp_base_ok(entries, stamps[0][0]) and _restamp_body_range_ok(body, head)
+
+
+def _restamp_base_ok(entries: list[dict], stamp_verdict) -> bool:
+    approves = 0
+    for entry in entries:
+        verdict = _entry_verdict(entry)
+        if verdict is None or is_restamp(entry.get("line", "")):
+            continue
+        if verdict.round > verdict.cap or verdict.round > 2:
+            return False
+        if verdict.decision == "APPROVE" and (verdict.round, verdict.cap) == (2, 2):
+            if parse_utc(entry.get("created_at")) is None:
+                return False
+            approves += 1
+    return approves == 1
+
+
+def _restamp_body_range_ok(body: str, head: str) -> bool:
+    values = pf.field_values(body, "Re-stamp")
+    if len(values) != 1 or not pf._restamp_blocks(body):
+        return False
+    pairs = RESTAMP_RANGE_RE.findall("Re-stamp-Range: " + values[0])
+    return len(pairs) == 1 and pairs[0][1] == head and pairs[0][0] != head
+
+
+def _record_restamp_flags(record: dict) -> list[tuple[str, str]]:
+    """Cap+1 findings when an entry or the body has a re-stamp and the
+    record has verdicts. A missing body block or missing record entry also
+    flags Cap+1."""
+    entries = record.get("verdicts", [])
+    body = record["body"]
+    stamps = _restamp_entries(entries)
+    body_has = bool(pf.field_values(body, "Re-stamp") or pf._restamp_blocks(body))
+    if not entries or (not stamps and not body_has):
+        return []
+    if stamps and not body_has:
+        return [("Cap+1", RESTAMP_BODY_MISSING_RULE)]
+    if body_has and not stamps:
+        return [("Cap+1", RESTAMP_RECORD_MISSING_RULE)]
+    if not _restamp_record_ok(entries, stamps, body):
+        return [("Cap+1", RESTAMP_RECORD_RULE)]
+    return []
+
+
 def evaluate_record(
     record: dict, rollout: datetime, linear: dict[tuple, datetime] | None,
 ) -> RecordResult:
@@ -263,7 +378,7 @@ def evaluate_record(
     time_flags, unknowns = _time_checks(
         record, in_scope, pf.cap_plus_one_required(round_no, cap), verdict_created, linear,
     )
-    rules = [(f.field, f.rule) for f in findings] + time_flags
+    rules = [(f.field, f.rule) for f in findings] + time_flags + _record_restamp_flags(record)
     return RecordResult(
         repo=record["repo"],
         number=record["number"],
@@ -272,7 +387,7 @@ def evaluate_record(
         source=source,
         flags=sorted({field_name for field_name, _ in rules}),
         rules=rules,
-        unknowns=unknowns,
+        unknowns=_verdict_unknowns(record.get("verdicts", [])) + unknowns,
     )
 
 
@@ -291,11 +406,12 @@ def evaluate_all(
     return results
 
 
-def _missing_expect_keys(results: list[RecordResult], expect: dict[str, list[str]] | None) -> int:
+def _missing_expect_keys(results: list[RecordResult], expect: dict[str, list[str]] | None) -> list[str]:
+    """Sorted expect keys with no record; each counts as one mismatch."""
     if expect is None:
-        return 0
+        return []
     present = {f"{r.repo}#{r.number}" for r in results}
-    return sum(1 for key in expect if key not in present)
+    return sorted(key for key in expect if key not in present)
 
 
 def _summary(results: list[RecordResult], expect: dict[str, list[str]] | None = None) -> dict[str, int]:
@@ -304,7 +420,7 @@ def _summary(results: list[RecordResult], expect: dict[str, list[str]] | None = 
         "flagged": sum(1 for r in results if r.flags),
         "flags": sum(len(r.rules) for r in results),
         "unknown": sum(len(r.unknowns) for r in results),
-        "mismatch": sum(1 for r in results if r.mismatch) + _missing_expect_keys(results, expect),
+        "mismatch": sum(1 for r in results if r.mismatch) + len(_missing_expect_keys(results, expect)),
     }
 
 
@@ -328,6 +444,8 @@ def format_text(results: list[RecordResult], expect: dict[str, list[str]] | None
         )
         lines.extend(f"FLAG {pr} {name}: {rule}" for name, rule in result.rules)
         lines.extend(f"UNKNOWN {pr} {name}: {reason}" for name, reason in result.unknowns)
+    lines.extend(f"MISMATCH {key}: expect key has no record"
+                 for key in _missing_expect_keys(results, expect))
     summary = " ".join(f"{key}={value}" for key, value in _summary(results, expect).items())
     lines.append(f"SUMMARY {summary}")
     return "\n".join(lines)
@@ -349,7 +467,12 @@ def format_json(results: list[RecordResult], expect: dict[str, list[str]] | None
         }
         for r in results
     ]
-    return json.dumps({"records": rows, "summary": _summary(results, expect)}, indent=2)
+    return json.dumps(
+        {"records": rows,
+         "missing_expect_keys": _missing_expect_keys(results, expect),
+         "summary": _summary(results, expect)},
+        indent=2,
+    )
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -385,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
         print(format_json(results, expect) if args.format == "json" else format_text(results, expect))
     except ValueError as err:
         print(f"error: {err}")
+    except Exception as err:  # report-only: only the type name, never body text
+        print(f"error: replay failed ({type(err).__name__})")
     return 0
 
 

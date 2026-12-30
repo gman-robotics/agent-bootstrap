@@ -12,7 +12,12 @@
       "(a) each owner decision or hold in the window has a `<tracker>` comment",
       "(d) no plan-of-record or handoff cites only a scratch workspace or agent-store path",
       "## Black-box QA boundary",
-      "Report findings only to `<coordinator>`."
+      "Report findings only to `<coordinator>`.",
+      "## Post-APPROVE re-stamp monitoring",
+      "docs/shared/review-autonomy-policy.md#post-approve-re-stamp",
+      "the diff size of the reviewed range",
+      "the files touched",
+      "any revert within 7 days of merge"
     ],
     "cwd": "."
   },

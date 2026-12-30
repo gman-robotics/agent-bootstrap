@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-12-29T23:17:36.424974+00:00",
+  "captured_at": "2026-12-30T01:14:15.514391+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/ui-constraints/SKILL.md.",
@@ -23,7 +23,8 @@
       "Reject by default: purple/indigo gradients",
       "inject variety from outside the model (seed string)",
       "`ibelick/ui-skills` (MIT catalog of design-engineer constraints)"
-    ]
+    ],
+    "cwd": "."
   },
   "mismatches": [],
   "skill_sha256": "ecdc5a3292f6dbeec86b57401e09c36eaea212156aacecad846db658a3ca37d8",

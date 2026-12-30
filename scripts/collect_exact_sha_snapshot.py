@@ -57,13 +57,16 @@ def _run_gh(argv: list[str]) -> object:
 
 
 def gh_api_paginate(endpoint: str, key: str | None = None, runner=_run_gh) -> list:
+    """Pages of rows. A wrapped endpoint must carry its key on every page:
+    a missing check_runs/workflow_runs/jobs key fails closed (CollectError),
+    while an empty list is a valid empty page."""
     rows: list = []
     page = 1
     while True:
         sep = "&" if "?" in endpoint else "?"
         payload = runner(["gh", "api", "--method", "GET",
                           f"{endpoint}{sep}per_page=100&page={page}"])
-        chunk = payload.get(key, []) if key is not None and isinstance(payload, dict) else payload
+        chunk = payload.get(key) if key is not None and isinstance(payload, dict) else payload
         if not isinstance(chunk, list):
             raise CollectError(f"unexpected payload for {endpoint}")
         rows.extend(chunk)
@@ -226,6 +229,12 @@ def _comment_rows(raw_comments: list[dict], sanitize: bool) -> list[dict]:
     return rows
 
 
+def _raw_suite_id(check: dict) -> object:
+    """Nested check_suite id; None when check_suite is absent or not an object."""
+    suite = check.get("check_suite")
+    return suite.get("id") if isinstance(suite, dict) else None
+
+
 def _check_run_rows(raw_checks: list[dict]) -> list[dict]:
     rows = []
     for check in raw_checks:
@@ -239,7 +248,7 @@ def _check_run_rows(raw_checks: list[dict]) -> list[dict]:
             "started_at": check.get("started_at"),
             "run_attempt": check.get("run_attempt"),
             "app_slug": app.get("slug"),
-            "check_suite_id": (check.get("check_suite") or {}).get("id"),
+            "check_suite_id": _raw_suite_id(check),
             "details_url": check.get("details_url"),
         })
     return rows
@@ -266,32 +275,20 @@ def _runs_endpoint(repo: str, head_sha: str) -> str:
     return f"repos/{repo}/actions/runs?head_sha={head_sha}"
 
 
-def _run_join_indexes(raw_runs: list[dict]) -> tuple[set, set]:
-    suites = {run.get("check_suite_id") for run in raw_runs
-              if run.get("check_suite_id") is not None}
-    ids = {str(run.get("id")) for run in raw_runs if run.get("id") is not None}
-    return suites, ids
-
-
-def _check_run_id(check: dict) -> str | None:
-    url = check.get("details_url")
-    match = esv.RUN_ID_RE.search(url) if isinstance(url, str) else None
-    return match.group(1) if match else None
-
-
-def _check_joins_run(check: dict, suites: set, ids: set) -> bool:
-    suite = check.get("check_suite_id")
-    if suite is not None and suite in suites:
-        return True
-    run_id = _check_run_id(check)
-    return run_id is not None and run_id in ids
+def _joined_raw_run(check: dict, by_suite: dict, by_id: dict) -> dict | None:
+    """The evaluator's join on a raw check: nested check_suite id first,
+    then the details_url run id. Same rules as exact_sha_verdict._joined_run."""
+    return esv._joined_run(
+        {"check_suite_id": _raw_suite_id(check), "details_url": check.get("details_url")},
+        by_suite, by_id,
+    )
 
 
 def _needs_run_refresh(raw_checks: list[dict], raw_runs: list[dict],
                        head_sha: str) -> bool:
     """A relevant Actions check that cannot be joined may belong to a run
     created after the runs read; only that case triggers one re-read."""
-    suites, ids = _run_join_indexes(raw_runs)
+    by_suite, by_id = esv._run_indexes(raw_runs)
     for check in raw_checks:
         app = check.get("app") or {}
         name = check.get("name") or ""
@@ -299,7 +296,7 @@ def _needs_run_refresh(raw_checks: list[dict], raw_runs: list[dict],
                 or check.get("head_sha") != head_sha
                 or esv._excluded_check_name(name)):
             continue
-        if not _check_joins_run(check, suites, ids):
+        if _joined_raw_run(check, by_suite, by_id) is None:
             return True
     return False
 
@@ -323,17 +320,17 @@ def _refresh_workflow_runs(repo: str, head_sha: str, raw_runs: list[dict],
 
 def _duplicate_check_run_keys(raw_checks: list[dict], raw_runs: list[dict],
                               head_sha: str) -> set:
-    """Run-id (or check-suite) keys whose Actions checks on head repeat a
-    display name."""
-    suites, ids = _run_join_indexes(raw_runs)
-    counts: dict[str, dict[str, int]] = {}
+    """Resolved run ids whose Actions checks on head repeat a display name."""
+    by_suite, by_id = esv._run_indexes(raw_runs)
+    counts: dict[object, dict[str, int]] = {}
     for check in raw_checks:
         app = check.get("app") or {}
         if app.get("slug") != "github-actions" or check.get("head_sha") != head_sha:
             continue
-        if not _check_joins_run(check, suites, ids):
+        run = _joined_raw_run(check, by_suite, by_id)
+        if run is None:
             continue
-        key = _check_run_id(check) or f"suite:{check.get('check_suite_id')}"
+        key = run.get("id")
         name = check.get("name") or ""
         counts.setdefault(key, {})
         counts[key][name] = counts[key].get(name, 0) + 1
@@ -346,13 +343,10 @@ def _pr_runs_with_duplicate_checks(raw_runs: list[dict], raw_checks: list[dict],
     """Only pull_request runs on head whose checks repeat a display name
     need the jobs endpoint (the check-runs API omits run_attempt)."""
     keys = _duplicate_check_run_keys(raw_checks, raw_runs, head_sha)
-    runs = []
-    for run in raw_runs:
-        if run.get("event") != "pull_request" or run.get("head_sha") != head_sha:
-            continue
-        if str(run.get("id")) in keys or f"suite:{run.get('check_suite_id')}" in keys:
-            runs.append(run)
-    return runs
+    return [run for run in raw_runs
+            if run.get("event") == "pull_request"
+            and run.get("head_sha") == head_sha
+            and run.get("id") in keys]
 
 
 def _job_attempt_map(jobs: list) -> dict[int, object]:

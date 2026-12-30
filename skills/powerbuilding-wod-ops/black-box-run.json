@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-12-29T23:17:36.130528+00:00",
+  "captured_at": "2026-12-30T01:14:15.361007+00:00",
   "captured_by": "scripts/run_black_box_fixture.py",
   "case_name": "skill-structure-check",
   "description": "Structure and rule-text check for skills/powerbuilding-wod-ops/SKILL.md.",
@@ -23,7 +23,8 @@
       "Never probe `undo --help` (can delete a line)",
       "Single writer: one owner writes logs and history at a time",
       "# expect <week-count>"
-    ]
+    ],
+    "cwd": "."
   },
   "mismatches": [],
   "skill_sha256": "c74bdc5c2ff5866e70723bc247dd3099d27220740392dc69c5d3c1f6a5feac39",

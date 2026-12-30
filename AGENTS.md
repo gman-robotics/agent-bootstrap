@@ -75,7 +75,7 @@ This repo is used by the whole **team of developers** to share reusable skills f
 - **Always request explicit user confirmation** before any deletions or destructive changes.
 - Choose the best tool for each step.
 - All terminal commands must run **non-interactively** (no paging, no manual input required).
-- **Always use absolute paths** when referring to files (e.g. `/Users/yourname/dev/agent-bootstrap/skills/expert-pr-review/SKILL.md`).
+- **Always use absolute paths** when referring to files (e.g. `<absolute-path>/agent-bootstrap/skills/expert-pr-review/SKILL.md`).
 
 ### Subagent Model Policy (MANDATORY)
 
@@ -332,7 +332,7 @@ Skills are in `/skills/`. Read `skills/INDEX.md` at session start for the full c
 | `skills/arena/SKILL.md` | "Arena this", parallel candidates for one artifact | Frame + rubric, fan out N candidates, cross-judge, pick base, graft, verify |
 | `skills/automate-me/SKILL.md` | Build a personal mode skill from session preferences | Mine transcripts, cluster, confirm, draft mode skill |
 | `skills/blast-radius/SKILL.md` | "What could this break", untrusted small diff | One safety fact, prove with real code, write through unslop |
-| `skills/security-audit/SKILL.md` | Literal "security audit"/"security-audit", "run the Cloudflare security audit", or an explicit full/comprehensive/pen-test ask — **not** generic "security review"/"review this PR"/"what could this break" | Opt-in vendor of Cloudflare's `security-audit-skill` (MIT, GMA-56); guidance-mode by default, full audit only after explicit ask **and** a capability check against the four Universal execution-safety controls; never a substitute for `expert-pr-review` or `blast-radius` |
+| `skills/security-audit/SKILL.md` | Literal "security audit"/"security-audit", "run the Cloudflare security audit", or an explicit full/comprehensive/pen-test ask — **not** generic "security review"/"review this PR"/"what could this break" | Opt-in vendor of Cloudflare's `security-audit-skill` (MIT); guidance-mode by default, full audit only after explicit ask **and** a capability check against the four Universal execution-safety controls; never a substitute for `expert-pr-review` or `blast-radius` |
 | `skills/create-verification-skill/SKILL.md` | Bootstrap verify-<app> skill | Interview repo, generate skill + feature map, prove E2E |
 | `skills/create-repo-standards/SKILL.md` | `/create-repo-standards` on a manifest project | Generate standards-<repo> + GitHub templates; prove no placeholders |
 | `skills/maintain-repo-standards/SKILL.md` | `/maintain-repo-standards`, standards drift | One PR max; templates + standards skill only; clean/changed/blocked |
@@ -456,4 +456,4 @@ See `skills/docs-protocol/SKILL.md` for the full playbook on creating, updating,
 
 ---
 
-*Last updated: 2026-10-26 | Version: 0.14.0 | Maintained by the Agent Bootstrap Hub itself (self-hosting) — first-class Grok support + lean memory-bank v2 + pstack skill port (GMA-48) + opt-in Cloudflare security-audit vendor (GMA-56)*
+*Last updated: 2026-10-26 | Version: 0.14.0 | Maintained by the Agent Bootstrap Hub itself (self-hosting) — first-class Grok support + lean memory-bank v2 + pstack skill port + opt-in Cloudflare security-audit vendor*
